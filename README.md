@@ -1,41 +1,80 @@
-# Grappi
+<p align="center">
+  <img src="docs/banniere.png" alt="Grappi, a video, music, PDF and image downloader for macOS and Windows" width="100%">
+</p>
 
-Petit outil de bureau pour récupérer des vidéos, de la musique et des PDF.
+<h1 align="center">Grappi — video, music, PDF &amp; image downloader for macOS and Windows</h1>
 
-- **Vidéo** : YouTube et de nombreux autres sites ; playlists, extraits (de 1:00 à 2:30), sous-titres, miniature, audio seul.
-- **Musique** : titres et albums (YouTube Music, SoundCloud, Internet Archive), liste des titres d'un album.
-- **Page web** : PDF, images, documents, sons et vidéos présents sur une page, à l'unité, par sélection ou tous.
-- **Historique** : retrouver et ouvrir ce qui a été téléchargé.
-- **Réglages** (⚙) : dossier de rangement, nombre de téléchargements simultanés, notifications.
+<p align="center">
+  <a href="https://github.com/JosiolaMenace/grappi/actions/workflows/windows.yml"><img src="https://github.com/JosiolaMenace/grappi/actions/workflows/windows.yml/badge.svg" alt="Windows build status"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-2448a8" alt="Platforms: macOS and Windows">
+  <img src="https://img.shields.io/badge/engine-yt--dlp-f0883e" alt="Powered by yt-dlp">
+</p>
 
-Chaque téléchargement s'annule, et on peut glisser un lien sur la fenêtre.
-Les fichiers sont rangés par type (Vidéo, Audio, PDF, Images, Documents), dans `Téléchargements/Grappi` par défaut.
+<p align="center"><b>Paste a link, pick a quality, done.</b> Grappi is a simple desktop GUI for <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> that also grabs PDFs, images and documents from any web page. Everything runs on your own computer: no account, no ads, no tracking.</p>
 
-Grappi ne contourne ni les protections anticopie ni les accès réservés à un compte.
+<p align="center"><a href="README.fr.md">Lire en français</a> · The interface is in French.</p>
 
-## Mac
+## Features
 
-Il faut `python3` et `ffmpeg` (Homebrew) ; Node.js est conseillé.
+| | |
+|---|---|
+| 🎬 **Video downloader** | YouTube and many other sites, up to 4K, as MP4. Whole playlists, clips (from 1:00 to 2:30), subtitles, thumbnails. |
+| 🎵 **Music downloader** | Search songs and albums on YouTube Music, SoundCloud and Internet Archive (lossless FLAC). M4A, Opus or MP3. |
+| 📄 **PDF, image & file grabber** | Paste a page address: Grappi lists its PDFs (including ones shown in a flipbook viewer), images, documents, audio and video. |
+| 🗂️ **Tidy by default** | Files are sorted into Video, Audio, PDF, Images and Documents folders, with a history. |
+| ⏸️ **In control** | Download queue, progress bars, cancel at any time without leftover partial files. |
+
+## Screenshots
+
+<p align="center"><img src="docs/video.png" alt="Grappi video downloader: choose 4K, 1080p, 720p, MP3 or M4A" width="70%"></p>
+
+| Music and album search | Grab images and PDFs from a web page |
+|---|---|
+| <img src="docs/musique.png" alt="Searching albums to download in Grappi"> | <img src="docs/page-web.png" alt="Selecting images to download from a web page"> |
+
+<sub>Screenshots use made-up demo content.</sub>
+
+## Install
+
+### macOS
+
+Requires [Homebrew](https://brew.sh) and Apple's command line tools (`xcode-select --install`).
 
 ```bash
+brew install python ffmpeg node
+git clone https://github.com/JosiolaMenace/grappi.git
+cd grappi
 python3 -m venv .venv && .venv/bin/pip install "yt-dlp[default]"
 ./mac/construire.sh
 ```
 
-Puis glisse `Grappi.app` dans Applications. Si les téléchargements cessent de marcher, lance `Mettre à jour.command`.
+Then drag `Grappi.app` into your Applications folder.
 
-Tests (sans Internet) : `python3 -m unittest discover tests`
+### Windows
 
-## Windows
+`Grappi.exe` is built by GitHub Actions and includes everything it needs.
 
-1. Sur GitHub : onglet **Actions**, dernière exécution de « Grappi Windows », fichier **Grappi-Windows**.
-2. Dézippe et double-clique sur `Grappi.exe` : tout est inclus.
+1. Sign in to GitHub and open [the latest “Grappi Windows” run](https://github.com/JosiolaMenace/grappi/actions/workflows/windows.yml).
+2. Download the **Grappi-Windows** artifact, unzip it and run `Grappi.exe`.
 
-Windows peut avertir que l'éditeur est inconnu (l'application n'est pas signée) : **Informations complémentaires**, puis **Exécuter quand même**.
-Pour mettre à jour le moteur : **Actions**, « Grappi Windows », **Run workflow**, puis retélécharge.
+Artifacts expire after 90 days: if none is available, fork the repository and run the workflow yourself. The app is not code-signed, so SmartScreen may warn you (“More info” → “Run anyway”).
 
-## À savoir
+## FAQ
 
-- Le son de YouTube et SoundCloud est compressé ; le vrai FLAC ne vient que d'Internet Archive.
-- Au-dessus de 1080p, les vidéos sont en VP9/AV1 : utilise VLC si ton lecteur refuse.
-- Ne télécharge que ce que tu as le droit de conserver.
+**Is it a YouTube to MP3 converter?** Yes, among other things: any video can be saved as MP3, M4A or Opus. YouTube audio tops out around 160 kbit/s, so MP3 320 is not better than the original.
+
+**Downloads stopped working?** Websites change often. On macOS, run `Mettre à jour.command`; on Windows, re-run the workflow and download the new build.
+
+**Can it download from Spotify, Deezer or paywalled content?** No. Grappi does not bypass DRM, paywalls or logins.
+
+## For developers
+
+Python standard library for the local server, one HTML file for the interface, a small Swift window on macOS and pywebview on Windows.
+
+```bash
+python3 -m unittest discover tests
+```
+
+## Legal
+
+Only download content you have the right to keep, and follow each website's terms of service. Grappi is not affiliated with or endorsed by YouTube, Google, SoundCloud or any other service named here.
