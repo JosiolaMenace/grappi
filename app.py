@@ -13,7 +13,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import config
 import music
@@ -156,6 +156,23 @@ PLAYLIST_CHOICES = {
 }
 
 
+def unavailable(entry):
+    """Vidéo privée ou supprimée dans une playlist YouTube."""
+    title = entry.get("title")
+    return title in ("[Private video]", "[Deleted video]") or (not title and "youtube.com" in entry["url"])
+
+
+def playlist_of(url):
+    """Un lien « vidéo dans une playlist » : l'adresse de la playlist entière, sinon rien."""
+    parsed = urlparse(url)
+    query = parse_qs(parsed.query)
+    ident = query.get("list", [""])[0]
+    # Les « Mix » (RD…) sont sans fin : on ne les propose pas.
+    if not (parsed.hostname or "").endswith(("youtube.com", "youtu.be")) or not ident or ident.startswith("RD"):
+        return None
+    return "https://www.youtube.com/playlist?" + urlencode({"list": ident})
+
+
 def analyze(url):
     check_url(url)
     result = subprocess.run(ytdlp_base() + ["--flat-playlist", "--dump-single-json", "--", url],
@@ -173,13 +190,20 @@ def analyze(url):
               "channel": info.get("channel") or info.get("uploader"),
               "thumbnail": info.get("thumbnail") or ((info.get("thumbnails") or [{}])[-1].get("url"))}
     if info.get("_type") == "playlist":
-        entries = [e["url"] for e in info.get("entries") or [] if e and e.get("url")][:200]
+        listed = [e for e in info.get("entries") or [] if e and e.get("url")]
+        available = [(position, e["url"]) for position, e in enumerate(listed, 1) if not unavailable(e)]
+        entries = available[:200]
         if not entries:
             raise ValueError("Cette liste est vide ou privée.")
         video, audio = PLAYLIST_CHOICES["video"], PLAYLIST_CHOICES["audio"]
         videos[video_id] = {"url": url, "title": common["title"], "entries": entries,
                             "choices": {c["key"]: c for c in video + audio}}
-        return {**common, "count": len(entries), "video": video, "audio": audio}
+        notes = []
+        if len(listed) > len(available):
+            notes.append(f"{len(listed) - len(available)} privées ou supprimées, ignorées")
+        if len(available) > len(entries):
+            notes.append(f"limité aux {len(entries)} premières")
+        return {**common, "count": len(entries), "note": " · ".join(notes), "video": video, "audio": audio}
     if info.get("is_live"):
         raise ValueError("C'est un direct en cours : réessaie une fois terminé.")
     video, audio = build_choices(info)
@@ -190,6 +214,7 @@ def analyze(url):
     videos[video_id] = {"url": url, "title": common["title"], "thumbnail": thumbnail,
                         "choices": {c["key"]: c for c in video + audio}}
     return {**common, "duration": info.get("duration"), "video": video, "audio": audio,
+            "playlist": playlist_of(url),
             "has_thumbnail": bool(thumbnail)}
 
 
@@ -266,7 +291,7 @@ def download_playlist(job, video, choice):
     is_video = choice["key"].startswith("v")
     folder = config.folder("Vidéo" if is_video else "Audio") / music.clean(video["title"])
     entries = []
-    for number, url in enumerate(video["entries"], 1):
+    for number, url in video["entries"]:
         command = download_command(url, choice)[0]
         entries.append((command, url, f"{number:03d} - %(title).130B [%(id).40B].%(ext)s"))
     tasks.finish_many(job, folder, *tasks.download_many(job, folder, entries, 3))

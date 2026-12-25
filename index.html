@@ -126,7 +126,8 @@
       <div class="card head">
         <img id="thumb" alt="">
         <div class="info"><strong id="title"></strong><div id="meta" class="muted"></div>
-          <button id="thumbnail" class="ghost" style="margin-top:8px">Grapper la miniature</button></div>
+          <button id="thumbnail" class="ghost" style="margin-top:8px">Grapper la miniature</button>
+          <button id="whole" class="ghost" style="margin-top:8px">Voir toute la playlist</button></div>
       </div>
       <div class="extras" id="extras">
         <label>Extrait de <input type="text" id="start" placeholder="0:00"></label>
@@ -258,12 +259,14 @@ $("video-form").addEventListener("submit", async event => {
   try {
     const video = current = await api("/api/analyze", { url: $("url").value });
     $("title").textContent = video.title;
-    $("meta").textContent = [video.channel, video.count ? `Playlist · ${video.count} vidéos` : time(video.duration)]
+    $("meta").textContent = [video.channel, video.count ? `Playlist · ${video.count} vidéos` : time(video.duration), video.note]
       .filter(Boolean).join(" · ");
     $("thumb").src = video.thumbnail || "";
     $("thumb").hidden = !video.thumbnail;
     $("thumbnail").hidden = !video.has_thumbnail;
     $("extras").hidden = !!video.count;
+    $("whole").hidden = !video.playlist;
+    $("whole").onclick = () => { $("url").value = video.playlist; $("video-form").requestSubmit(); };
     $("start").value = $("end").value = "";
     for (const kind of ["video", "audio"]) {
       $(kind).replaceChildren(...video[kind].map(choice => row(
