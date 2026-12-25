@@ -1,0 +1,101 @@
+"""Téléchargements en cours : suivi, annulation et nettoyage."""
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+WINDOWS = sys.platform == "win32"
+# Windows : pas de fenêtre noire à chaque appel, et de l'UTF-8 partout.
+os.environ["PYTHONIOENCODING"] = "utf-8"
+PIPES = {"stdin": subprocess.DEVNULL, "encoding": "utf-8", "errors": "replace",
+         "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+PROGRESS = [
+    "--newline", "--progress",
+    "--progress-template", "download:@P|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
+    "--progress-template", "postprocess:@C",
+    "--print", "after_move:@F|%(filepath)s", "--no-simulate",
+]
+
+
+class Cancelled(Exception):
+    pass
+
+
+def kill_tree(process):
+    """Arrête yt-dlp et les programmes qu'il a lancés (ffmpeg, node)."""
+    if process.poll() is not None:
+        return
+    if WINDOWS:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
+                       creationflags=PIPES["creationflags"])
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+class Job(dict):
+    """L'état envoyé à la page, plus de quoi interrompre le travail."""
+
+    def __init__(self):
+        super().__init__(state="starting", percent=0)
+        self.cancelled = threading.Event()
+        self.lock = threading.Lock()
+        self.processes = set()
+        self.temporary = set()
+
+    def cancel(self):
+        with self.lock:
+            self.cancelled.set()
+            for process in self.processes:
+                kill_tree(process)
+
+    def check(self):
+        if self.cancelled.is_set():
+            raise Cancelled
+
+    def clean_up(self):
+        for folder in list(self.temporary):
+            shutil.rmtree(folder, ignore_errors=True)
+            self.temporary.discard(folder)
+
+
+def run_ytdlp(job, command, url, folder, name, on_line):
+    """Lance yt-dlp en travaillant dans un dossier temporaire, effacé quoi qu'il arrive.
+
+    Seul le fichier terminé est déplacé dans « folder » : une annulation ne laisse rien.
+    Renvoie (réussi, chemin du fichier, messages).
+    """
+    job.check()
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = tempfile.mkdtemp(prefix=".grappi-", dir=folder)
+    job.temporary.add(temporary)
+    full = command + PROGRESS + ["-P", f"home:{folder}", "-P", f"temp:{temporary}", "-o", name, "--", url]
+    path, output = None, []
+    try:
+        with job.lock:
+            job.check()
+            process = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       start_new_session=not WINDOWS, **PIPES)
+            job.processes.add(process)
+        for line in process.stdout:
+            line = line.rstrip("\n")
+            if line.startswith("@F|"):
+                path = Path(line[3:])
+            elif line.startswith("@"):
+                on_line(line)
+            else:
+                output.append(line)
+        success = process.wait() == 0
+        job.processes.discard(process)
+        job.check()
+        return success, path, "\n".join(output)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+        job.temporary.discard(temporary)

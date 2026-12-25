@@ -10,6 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlencode
 
+import tasks
+
+PARALLEL = 4  # titres d'un album téléchargés en même temps
 FOLDER = Path.home() / "Downloads" / "Grappi"
 FORMATS = {"m4a", "opus", "mp3"}
 
@@ -150,22 +153,59 @@ def command(base, item, fmt):
     else:
         cmd += ["-f", "ba[acodec=opus][format_id!$=-drc]/ba", "--audio-format", "opus"]
 
-    if item["kind"] == "album":
-        folder = album_folder(item)
-        name = f"%(playlist_index)02d - %(title).120B ({fmt}).%(ext)s"
-        cmd += ["--yes-playlist", "--ignore-errors", "--parse-metadata", "playlist_index:%(track_number)s",
-                "--print", "before_dl:@I|%(playlist_index)s|%(n_entries)s"]
-    else:
-        folder = FOLDER
-        name = f"%(artist,uploader).80B - %(title).120B ({fmt}).%(ext)s"
-    cmd += [
-        "--newline", "--progress",
-        "--progress-template", "download:@P|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
-        "--progress-template", "postprocess:@C",
-        "--print", "after_move:@F|%(filepath)s", "--no-simulate",
-        "-P", str(folder), "-o", name, "--", item["ref"],
-    ]
-    return cmd
+    name = f"%(artist,uploader).80B - %(title).120B ({fmt}).%(ext)s"
+    return cmd, item["ref"], FOLDER, name
+
+
+def download_album(job, base, item, fmt):
+    """Télécharge un album, plusieurs titres à la fois."""
+    tracks = [t for t in flat(base, item["ref"], "--yes-playlist")["entries"] if t]
+    job.check()
+    folder = album_folder(item)
+    existed = folder.exists()
+    save_cover(folder, item["image"])
+    total = len(tracks)
+    progress = [0.0] * total
+    finished, failed = [], []
+
+    def refresh():
+        done = len(finished) + len(failed)
+        job.update(state="downloading", speed="", eta="", track=f"{done}/{total}",
+                   percent=sum(progress) / total)
+
+    def one(number, track):
+        def on_line(line):
+            if line.startswith("@P|"):
+                match = re.search(r"[\d.]+", line.split("|")[1])
+                progress[number - 1] = float(match[0]) if match else 0
+                refresh()
+
+        cmd = command(base, {**item, "kind": "song", "ref": track["url"]}, fmt)[0]
+        cmd += ["--ppa", f"Metadata+ffmpeg_o:-metadata track={number}"]
+        name = f"{number:02d} - %(title).120B ({fmt}).%(ext)s"
+        success, _, _ = tasks.run_ytdlp(job, cmd, track["url"], folder, name, on_line)
+        (finished if success else failed).append(number)
+        progress[number - 1] = 100
+        refresh()
+
+    refresh()
+    try:
+        with ThreadPoolExecutor(PARALLEL) as pool:
+            list(pool.map(one, range(1, total + 1), tracks))
+    finally:
+        # Annulé avant le premier titre : on ne laisse pas un dossier avec la seule pochette.
+        if not finished and not existed:
+            (folder / "cover.jpg").unlink(missing_ok=True)
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+    job.check()
+    if not finished:
+        raise ValueError("Aucun titre n'a pu être téléchargé.")
+    job.update(state="done", percent=100, path=str(folder))
+    if failed:
+        job["warning"] = f"{len(finished)} titres sur {total} : les autres sont indisponibles."
 
 
 def save_cover(folder, url):
@@ -189,6 +229,7 @@ def album_folder(item):
 
 def download_archive(job, item):
     """Télécharge les fichiers FLAC d'une fiche Internet Archive."""
+    partial = None
     try:
         ident = item["ref"]
         meta = fetch_json(f"https://archive.org/metadata/{quote(ident)}")
@@ -203,6 +244,7 @@ def download_archive(job, item):
         for index, file in enumerate(files, 1):
             target = folder / clean(Path(file["name"]).name)
             job.update(state="downloading", percent=0, track=f"{index}/{len(files)}", speed="", eta="")
+            job.check()
             if target.exists():
                 continue
             partial = target.with_name(target.name + ".part")
@@ -212,11 +254,13 @@ def download_archive(job, item):
                 total = int(response.headers.get("Content-Length") or 0)
                 done = 0
                 while chunk := response.read(256 * 1024):
+                    job.check()
                     out.write(chunk)
                     done += len(chunk)
                     if total:
                         job["percent"] = done * 100 / total
             partial.rename(target)
         job.update(state="done", percent=100)
-    except Exception as exc:
-        job.update(state="error", error=str(exc))
+    finally:
+        if partial:
+            partial.unlink(missing_ok=True)

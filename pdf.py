@@ -1,11 +1,12 @@
 """Trouve les PDF d'une page web et les télécharge."""
 
+import html
 import re
 import secrets
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urldefrag, urljoin, urlparse
+from urllib.parse import parse_qsl, unquote, urldefrag, urljoin, urlparse
 
 from music import FOLDER, clean
 
@@ -23,6 +24,16 @@ def open_url(url, referer=None):
         return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=40)
     except urllib.error.HTTPError as exc:
         raise ValueError(f"Le site refuse l'accès (erreur {exc.code}).") from exc
+
+
+def hidden_links(text):
+    """Adresses de PDF cachées dans les scripts et les réglages d'un lecteur."""
+    text = html.unescape(text.replace("\\/", "/").replace("\\u002F", "/").replace("\\u0026", "&"))
+    urls = re.findall(r"""https?://[^"'<>\s\\()]+?\.pdf(?![\w.-])(?:\?[^"'<>\s\\()]*)?""", text, re.I)
+    # Réglages du type "pdfUrl":"/fichiers/numero.pdf"
+    urls += re.findall(r"""["'](?:pdf_?url|pdf|file|source|url|data-pdf)["']?\s*[:=]\s*["']([^"'<>]+?\.pdf(?:\?[^"'<>]*)?)["']""",
+                       text, re.I)
+    return urls
 
 
 class Links(HTMLParser):
@@ -62,7 +73,7 @@ class Links(HTMLParser):
         if tag == "a" and self.current is not None:
             # Un lien intitulé « PDF » mène souvent au fichier sans que l'adresse le dise.
             if re.search(r"\bpdf\b", self.current[1], re.I):
-                self.current[2] = True
+                self.current[2] = self.current[2] or "texte"
             self.current = None
 
 
@@ -88,8 +99,17 @@ def scan(page):
         parser.feed(body.decode(charset, errors="replace"))
     except LookupError:
         parser.feed(body.decode("utf-8", errors="replace"))
-    results, seen = [], set()
+    links = []
     for url, title, likely in parser.links:
+        # Visionneuse du type viewer.html?file=numero.pdf : on prend le fichier.
+        inner = [v for _, v in parse_qsl(urlparse(url).query) if v.lower().split("?")[0].endswith(".pdf")]
+        links.append((inner[0], title, True) if inner else (url, title, likely))
+    links += [(url, "", True) for url in hidden_links(body.decode("utf-8", errors="replace"))]
+    # Les liens seulement intitulés « PDF » (rubriques, aide...) ne servent qu'à défaut de mieux.
+    sure = [link for link in links if link[2] is True]
+    links = sure or [link for link in links if link[2] and not re.search(r"/(category|tag)/", link[0])]
+    results, seen = [], set()
+    for url, title, likely in links:
         url = urldefrag(urljoin(final, url))[0]
         if likely and url not in seen and urlparse(url).scheme in ("http", "https"):
             seen.add(url)
@@ -124,6 +144,7 @@ def download(job, pdf_id):
             with open(partial, "wb") as out:
                 done, chunk = 0, start
                 while chunk:
+                    job.check()
                     out.write(chunk)
                     done += len(chunk)
                     if total:
@@ -131,7 +152,6 @@ def download(job, pdf_id):
                     chunk = response.read(256 * 1024)
             partial.replace(target)
         job.update(state="done", percent=100, path=str(target))
-    except Exception as exc:
+    finally:
         if partial:
             partial.unlink(missing_ok=True)
-        job.update(state="error", error=str(exc))

@@ -37,6 +37,7 @@ def main():
     import webview
     webview.create_window("Grappi", address, width=760, height=840)
     webview.start()
+    app.shutdown()
 
 
 main()
