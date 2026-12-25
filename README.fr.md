@@ -13,6 +13,7 @@
 - **Vidéo** : YouTube et de nombreux autres sites, jusqu'en 4K, en MP4. Playlists entières, extraits, sous-titres, miniatures.
 - **Musique** : recherche de titres et d'albums (YouTube Music, SoundCloud, Internet Archive en FLAC), en M4A, Opus ou MP3.
 - **Page web** : PDF (même affichés dans une liseuse), images, documents, sons et vidéos.
+- **Langue** : anglais (par défaut) ou français, au choix dans les réglages.
 - **Rangement** : dossiers Vidéo, Audio, PDF, Images et Documents, historique, file d'attente et annulation.
 
 <p align="center"><img src="docs/video.png" alt="Choix de la qualité d'une vidéo dans Grappi" width="70%"></p>

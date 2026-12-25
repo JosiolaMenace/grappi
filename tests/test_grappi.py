@@ -1,5 +1,6 @@
 """Tests sans Internet : python3 -m unittest discover tests"""
 
+import ast
 import json
 import re
 import socket
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 import app
 import config
+import i18n
 import music
 import tasks
 import web
@@ -32,7 +34,7 @@ class Base(unittest.TestCase):
         for patch in (mock.patch.object(config, "DATA", self.folder / "data"),
                       mock.patch.object(config, "notify", lambda label: None),
                       mock.patch.object(config, "settings", lambda: {
-                          **config.DEFAULTS, "folder": str(self.folder / "out")})):
+                          **config.DEFAULTS, "language": "fr", "folder": str(self.folder / "out")})):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -279,6 +281,29 @@ class Leftovers(Base):
             for choice in ({"key": "v480", "selector": "b"}, {"key": "v1080", "selector": "b"}):
                 app.download_playlist(tasks.Job(), {"title": "L", "entries": [(1, "u")]}, choice)
         self.assertNotEqual(seen[0][2], seen[1][2])
+
+
+class Language(unittest.TestCase):
+    def test_english_is_the_default(self):
+        self.assertEqual(config.DEFAULTS["language"], "en")
+
+    def test_every_text_is_translated(self):
+        """Python : tout texte passé à tr() ; page : tout texte passé à t()."""
+        for source in ROOT.glob("*.py"):
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr" \
+                        and isinstance(node.args[0], ast.Constant):
+                    self.assertIn(node.args[0].value, i18n.EN, source.name)
+        page = (ROOT / "index.html").read_text(encoding="utf-8")
+        table = page[page.index("const EN = {"):page.index("let lang =")]
+        for text in re.findall(r'\bt\("([^"]+)"', page):
+            self.assertIn(f'"{text}":', table)
+
+    def test_switching(self):
+        for language, note, folder in (("en", "plays everywhere", "Video"), ("fr", "lisible partout", "Vidéo")):
+            with mock.patch.object(config, "settings", lambda: {**config.DEFAULTS, "language": language}):
+                self.assertEqual(i18n.tr("lisible partout"), note)
+                self.assertEqual(config.folder("Vidéo").name, folder)
 
 
 if __name__ == "__main__":

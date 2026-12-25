@@ -9,7 +9,7 @@ mkdir -p "$TMP/$APP/Contents/MacOS" "$TMP/$APP/Contents/Resources/python" "$TMP/
 swiftc -O mac/Grappi.swift -o "$TMP/$APP/Contents/MacOS/Grappi"
 swift mac/icone.swift mac/icone.svg "$TMP/Grappi.iconset"
 iconutil -c icns "$TMP/Grappi.iconset" -o "$TMP/$APP/Contents/Resources/Grappi.icns"
-cp app.py config.py music.py tasks.py web.py index.html "$TMP/$APP/Contents/Resources/"
+cp app.py config.py i18n.py music.py tasks.py web.py index.html "$TMP/$APP/Contents/Resources/"
 rsync -a --exclude __pycache__ --exclude 'pip*' .venv/lib/python*/site-packages/ "$TMP/$APP/Contents/Resources/python/"
 # Précompilé : sinon chaque appel à yt-dlp recompile tout, et la recherche rame.
 PY=/opt/homebrew/bin/python3.13

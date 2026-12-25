@@ -24,6 +24,9 @@ PROGRESS = [
 ]
 
 
+from i18n import tr
+
+
 class Cancelled(Exception):
     pass
 
@@ -140,7 +143,7 @@ def download_many(job, folder, entries, parallel=4):
         refresh()
 
     if not total:
-        raise ValueError("La liste est vide.")
+        raise ValueError(tr("La liste est vide."))
     refresh()
     with ThreadPoolExecutor(parallel) as pool:
         list(pool.map(one, range(total), entries))
@@ -150,7 +153,7 @@ def download_many(job, folder, entries, parallel=4):
 def finish_many(job, folder, done, total):
     job.check()
     if not done:
-        raise ValueError("Aucun fichier n'a pu être téléchargé.")
+        raise ValueError(tr("Aucun fichier n'a pu être téléchargé."))
     job.update(state="done", percent=100, path=str(folder))
     if done < total:
-        job["warning"] = f"{done} sur {total} : les autres sont indisponibles."
+        job["warning"] = tr("{done} sur {total} : les autres sont indisponibles.", done=done, total=total)

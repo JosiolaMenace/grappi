@@ -13,6 +13,7 @@ from urllib.parse import quote, quote_plus, urlencode
 
 import config
 import tasks
+from i18n import tr
 
 PARALLEL = 4  # titres d'un album téléchargés en même temps
 FORMATS = {"m4a", "opus", "mp3"}
@@ -28,7 +29,7 @@ def fetch_json(url):
 
 def clean(name):
     """Rend un nom utilisable comme fichier ou dossier."""
-    name = re.sub(r'[/\\:*?"<>|\x00-\x1f]+', " ", str(name)).strip(" .")[:120] or "Sans titre"
+    name = re.sub(r'[/\\:*?"<>|\x00-\x1f]+', " ", str(name)).strip(" .")[:120] or tr("Sans titre")
     # Windows refuse ces noms, avec ou sans extension.
     return "_" + name if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name) else name
 
@@ -46,7 +47,7 @@ def flat(base, url, *extra):
                             stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
                             timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if result.returncode != 0:
-        raise ValueError("La recherche a échoué. Réessaie, ou lance la mise à jour.")
+        raise ValueError(tr("La recherche a échoué. Réessaie, ou lance la mise à jour."))
     return json.loads(result.stdout)
 
 
@@ -64,7 +65,7 @@ def ytm_songs(base, query):
             artist = artist_name(fetch_json(f"https://www.youtube.com/oembed?format=json&url={watch}")["author_name"])
         except (OSError, KeyError, ValueError):
             artist = ""
-        return register("youtube", "song", entry["url"], entry.get("title") or "Sans titre", artist,
+        return register("youtube", "song", entry["url"], entry.get("title") or tr("Sans titre"), artist,
                         f"https://i.ytimg.com/vi/{entry['id']}/mqdefault.jpg")
 
     with ThreadPoolExecutor(8) as pool:
@@ -90,7 +91,7 @@ def ytm_albums(base, query):
         signed = [t for t in thumbs if "sqp=" in t["url"]] or thumbs
         image = signed[-1]["url"] if signed else ""
         return register("youtube", "album", album["webpage_url"], title, artist, image,
-                        f"{len(tracks)} titre{'s' if len(tracks) > 1 else ''}")
+                        tr("{n} titres", n=len(tracks)) if len(tracks) > 1 else tr("1 titre"))
 
     with ThreadPoolExecutor(8) as pool:
         return [r for r in pool.map(describe, entries) if r]
@@ -105,7 +106,7 @@ def soundcloud(base, query):
         thumbs = e.get("thumbnails") or []
         minutes, seconds = divmod(int(e["duration"]), 60)
         results.append(register("soundcloud", "song", e.get("webpage_url") or e["url"],
-                                e.get("title") or "Sans titre", e.get("uploader") or "",
+                                e.get("title") or tr("Sans titre"), e.get("uploader") or "",
                                 thumbs[-1]["url"] if thumbs else "", f"{minutes}:{seconds:02d}"))
     return results
 
@@ -125,27 +126,27 @@ def archive(query):
             creator = ", ".join(creator)
         ident = doc["identifier"]
         results.append(register("archive", "album", ident, html.unescape(str(doc.get("title") or ident)),
-                                creator, f"https://archive.org/services/img/{quote(ident)}", "FLAC sans perte"))
+                                creator, f"https://archive.org/services/img/{quote(ident)}", tr("FLAC sans perte")))
     return results
 
 
 def search(base, query, source, kind):
     query = query.strip()[:200]
     if not query:
-        raise ValueError("Tape un titre, un album ou un artiste.")
+        raise ValueError(tr("Tape un titre, un album ou un artiste."))
     if source == "youtube":
         return ytm_albums(base, query) if kind == "album" else ytm_songs(base, query)
     if source == "soundcloud":
         return soundcloud(base, query)
     if source == "archive":
         return archive(query)
-    raise ValueError("Source inconnue.")
+    raise ValueError(tr("Source inconnue."))
 
 
 def command(base, item, fmt):
     """Commande yt-dlp pour un titre ou un album (YouTube Music, SoundCloud)."""
     if fmt not in FORMATS:
-        raise ValueError("Format inconnu.")
+        raise ValueError(tr("Format inconnu."))
     cmd = base() + ["-x", "--embed-metadata"]  # aucune image dans les fichiers audio
     if fmt == "mp3":
         cmd += ["-f", "ba/b", "--audio-format", "mp3", "--audio-quality", "320K"]
@@ -168,8 +169,8 @@ def tracks(base, item_id):
     """Les titres d'un album, pour en choisir un seul."""
     item = items[item_id]
     if item["kind"] != "album" or item["source"] != "youtube":
-        raise ValueError("La liste des titres n'est pas disponible ici.")
-    return [register("youtube", "song", t["url"], t.get("title") or "Sans titre", item["artist"])
+        raise ValueError(tr("La liste des titres n'est pas disponible ici."))
+    return [register("youtube", "song", t["url"], t.get("title") or tr("Sans titre"), item["artist"])
             for t in album_entries(base, item)]
 
 
@@ -241,7 +242,7 @@ def download_archive(job, item):
         files = [f for f in meta.get("files", [])
                  if "flac" in f.get("format", "").lower() and f.get("private") != "true"]
         if not files:
-            raise ValueError("Aucun fichier FLAC en accès libre sur cette fiche.")
+            raise ValueError(tr("Aucun fichier FLAC en accès libre sur cette fiche."))
         folder = album_folder(item)
         folder.mkdir(parents=True, exist_ok=True)
         job["path"] = str(folder)
@@ -270,7 +271,7 @@ def download_archive(job, item):
                     if total:
                         job["percent"] = done * 100 / total
                 if done < total:
-                    raise ValueError("Le téléchargement a été coupé : réessaie.")
+                    raise ValueError(tr("Le téléchargement a été coupé : réessaie."))
             partial.replace(target)
             job.partials.discard(partial)
         job.update(state="done", percent=100)

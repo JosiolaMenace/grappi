@@ -8,12 +8,15 @@ import threading
 import time
 from pathlib import Path
 
+import i18n
+
 WINDOWS = sys.platform == "win32"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 DATA = Path(os.environ.get("GRAPPI_DATA") or (
     Path(os.environ.get("APPDATA", Path.home())) / "Grappi" if WINDOWS
     else Path.home() / "Library" / "Application Support" / "Grappi"))
-DEFAULTS = {"folder": str(Path.home() / "Downloads" / "Grappi"), "notify": True, "parallel": 3}
+DEFAULTS = {"folder": str(Path.home() / "Downloads" / "Grappi"), "notify": True, "parallel": 3,
+            "language": "en"}
 # Seuls ces fichiers peuvent être ouverts depuis l'historique ; les autres sont montrés dans leur dossier.
 OPENABLE = {".mp4", ".m4a", ".mp3", ".opus", ".flac", ".webm", ".mkv", ".mov", ".wav", ".ogg",
             ".pdf", ".epub", ".jpg", ".jpeg", ".png", ".gif", ".webp"}
@@ -45,6 +48,8 @@ def save_settings(changes):
             current["notify"] = bool(changes["notify"])
         if "parallel" in changes:
             current["parallel"] = max(1, min(5, int(changes["parallel"])))
+        if changes.get("language") in ("en", "fr"):
+            current["language"] = changes["language"]
         if "folder" in changes:
             current["folder"] = str(changes["folder"])
         write("reglages.json", current)
@@ -53,7 +58,7 @@ def save_settings(changes):
 
 def folder(kind):
     """Dossier de rangement : Vidéo, Audio, PDF, Images ou Documents."""
-    return Path(settings()["folder"]) / kind
+    return Path(settings()["folder"]) / i18n.tr(kind)
 
 
 def history():
@@ -95,7 +100,8 @@ def choose_folder():
                   "if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8;$d.SelectedPath}")
         command = ["powershell", "-NoProfile", "-STA", "-Command", script]
     else:
-        command = ["osascript", "-e", 'POSIX path of (choose folder with prompt "Où Grappi doit-il ranger ?")']
+        prompt = i18n.tr("Où Grappi doit-il ranger ?")
+        command = ["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt}")']
     result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
                             creationflags=NO_WINDOW)
     return result.stdout.strip() or None
@@ -105,6 +111,7 @@ def notify(label):
     if WINDOWS or not settings()["notify"]:
         return
     # Le titre passe en argument : il n'est jamais interprété comme du code.
+    subtitle = i18n.tr("Remonté à bord")
     subprocess.run(["osascript", "-e", "on run argv", "-e",
-                    'display notification (item 1 of argv) with title "Grappi" subtitle "Remonté à bord"',
+                    f'display notification (item 1 of argv) with title "Grappi" subtitle "{subtitle}"',
                     "-e", "end run", label[:200]], capture_output=True)

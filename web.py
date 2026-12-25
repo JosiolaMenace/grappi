@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urldefrag, urljoin, urlparse
 
 import config
+from i18n import tr
 from music import clean
 
 found = {}  # id -> {url, referer, type}
@@ -59,13 +60,13 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, request, fp, code, message, headers, new_url):
         if urlparse(new_url).scheme not in ("http", "https") or (not self.local_allowed and is_local(new_url)):
-            raise ValueError("Le site renvoie vers une adresse non autorisée.")
+            raise ValueError(tr("Le site renvoie vers une adresse non autorisée."))
         return super().redirect_request(request, fp, code, message, headers, new_url)
 
 
 def open_url(url, referer=None):
     if urlparse(url).scheme not in ("http", "https"):
-        raise ValueError("Colle une adresse qui commence par http ou https.")
+        raise ValueError(tr("Colle une adresse qui commence par http ou https."))
     url = quote(url, safe=":/?#[]@!$&'()*+,;=%~")  # espaces et accents dans l'adresse
     headers = {"User-Agent": AGENT}
     if referer:
@@ -74,7 +75,7 @@ def open_url(url, referer=None):
         opener = urllib.request.build_opener(Redirects(is_local(url)))
         return opener.open(urllib.request.Request(url, headers=headers), timeout=40)
     except urllib.error.HTTPError as exc:
-        raise ValueError(f"Le site refuse l'accès (erreur {exc.code}).") from exc
+        raise ValueError(tr("Le site refuse l'accès (erreur {code}).", code=exc.code)) from exc
 
 
 def hidden_pdfs(text):
@@ -182,7 +183,7 @@ def scan(page):
             guessed = (mimetypes.guess_extension(content_type) or "").lstrip(".")
             kind = type_of(final) or next((k for k, e in TYPES.items() if guessed in e), None)
             if not kind:
-                raise ValueError("Ce type de fichier n'est pas pris en charge.")
+                raise ValueError(tr("Ce type de fichier n'est pas pris en charge."))
             return {"title": "", "results": [register(final, None, kind, "")]}
         body = start + response.read(5_000_000)
         charset = response.headers.get_content_charset() or "utf-8"
@@ -242,14 +243,14 @@ def free_path(folder, name):
 def filename(response, kind):
     """Nom et extension sûrs : l'extension doit correspondre au type annoncé."""
     name = response.headers.get_filename() or unquote(Path(urlparse(response.geturl()).path).name) or "fichier"
-    stem, ext = Path(name).stem or "fichier", Path(name).suffix.lower().lstrip(".")
+    stem, ext = Path(name).stem or tr("fichier"), Path(name).suffix.lower().lstrip(".")
     if ext not in TYPES[kind]:
         guessed = (mimetypes.guess_extension(response.headers.get_content_type()) or "").lstrip(".")
         fallback = {"pdf": "pdf", "image": "jpg", "audio": "mp3", "video": "mp4"}.get(kind)
         ext = guessed if guessed in TYPES[kind] else fallback
         stem = name
     if not ext:
-        raise ValueError("Ce lien ne donne pas un fichier reconnu.")
+        raise ValueError(tr("Ce lien ne donne pas un fichier reconnu."))
     return f"{clean(stem)}.{ext}"
 
 
@@ -260,9 +261,9 @@ def download(job, item_id, subfolder=""):
         with open_url(item["url"], item["referer"]) as response:
             start = response.read(1024)
             if kind == "pdf" and not start.lstrip().startswith(b"%PDF"):
-                raise ValueError("Ce lien ne donne pas un PDF (il faut peut-être être connecté au site).")
+                raise ValueError(tr("Ce lien ne donne pas un PDF (il faut peut-être être connecté au site)."))
             if response.headers.get_content_type() == "text/html":
-                raise ValueError("Le site renvoie une page au lieu du fichier.")
+                raise ValueError(tr("Le site renvoie une page au lieu du fichier."))
             name = filename(response, kind)
             if item.get("name"):
                 name = clean(item["name"]) + Path(name).suffix
@@ -286,7 +287,7 @@ def download(job, item_id, subfolder=""):
                     chunk = response.read(256 * 1024)
                 # Connexion coupée : read() s'arrête sans erreur, il faut compter.
                 if done < total:
-                    raise ValueError("Le téléchargement a été coupé : réessaie.")
+                    raise ValueError(tr("Le téléchargement a été coupé : réessaie."))
             with naming:
                 target = free_path(folder, name)
                 partial.replace(target)

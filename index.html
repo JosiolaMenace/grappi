@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -192,6 +192,8 @@
         <button id="choose" class="ghost">Changer…</button></div>
       <div class="setting"><strong>Téléchargements simultanés</strong>
         <select id="parallel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      <div class="setting"><strong>Langue</strong>
+        <select id="language"><option value="en">English</option><option value="fr">Français</option></select></div>
       <label class="setting"><strong>Notification à la fin (Mac)</strong><input type="checkbox" id="notify"></label>
     </div>
   </section>
@@ -199,6 +201,68 @@
 <script>
 const TOKEN = "__TOKEN__";
 const $ = id => document.getElementById(id);
+
+/* ---------- Langue : le français est la langue du code, l'anglais celle par défaut ---------- */
+const EN = {
+  "Jette l’ancre, remonte ce que tu veux.": "Drop anchor, haul up what you want.",
+  "Réglages": "Settings", "Vidéo": "Video", "Musique": "Music", "Page web": "Web page", "Historique": "History",
+  "Colle un lien vidéo ou une playlist": "Paste a video or playlist link", "Analyser": "Analyze",
+  "YouTube, Vimeo, Dailymotion, SoundCloud, Bandcamp, réseaux sociaux… Tu peux aussi glisser un lien sur la fenêtre.":
+    "YouTube, Vimeo, Dailymotion, SoundCloud, Bandcamp, social networks… You can also drop a link on the window.",
+  "Grapper la miniature": "Grab the thumbnail", "Voir toute la playlist": "See the whole playlist",
+  "Extrait de": "Clip from", "à": "to", "fin": "end", "Sous-titres (fr, en)": "Subtitles (fr, en)",
+  "Audio seul": "Audio only", "Titre, album, artiste…": "Song, album, artist…", "Chercher": "Search",
+  "Titres": "Songs", "M4A d’origine (Apple)": "Original M4A (Apple)", "Opus d’origine (le plus fin)": "Original Opus (finest)",
+  "Colle l’adresse d’une page": "Paste a page address", "Fouiller": "Scan",
+  "PDF, images, documents, sons et vidéos présents sur la page. S’il n’y a qu’un PDF, il est téléchargé tout de suite.":
+    "PDFs, images, documents, audio and video found on the page. If there is a single PDF, it downloads right away.",
+  "Remontés à bord": "Downloaded", "Vider la liste": "Clear list",
+  "Vider la liste ne supprime aucun fichier.": "Clearing the list does not delete any file.",
+  "Dossier de rangement": "Download folder", "Changer…": "Change…", "Téléchargements simultanés": "Simultaneous downloads",
+  "Langue": "Language", "Notification à la fin (Mac)": "Notify when done (Mac)",
+  "L'application est fermée : relance-la.": "The app is closed: open it again.",
+  "Réponse illisible : recharge la page.": "Unreadable answer: reload the page.",
+  "Grapper": "Grab", "Go": "GB", "Mo": "MB", "Analyse en cours…": "Analyzing…",
+  "Playlist · {n} vidéos": "Playlist · {n} videos", "miniature": "thumbnail",
+  "Le plus grand catalogue. Son compressé d'origine (environ 130 à 160 kbit/s), une seule pochette par album.":
+    "The largest catalogue. Original compressed sound (about 130 to 160 kbit/s), one cover per album.",
+  "Remix, mixes et artistes indépendants, dans la qualité d'origine du site.":
+    "Remixes, mixes and independent artists, in the site's original quality.",
+  "Vrai FLAC sans perte : concerts enregistrés et musique libre. Peu de disques commerciaux.":
+    "True lossless FLAC: live recordings and free music. Few commercial records.",
+  "Je sonde les fonds…": "Sounding the depths…", "Rien trouvé ici. Essaie une autre source.": "Nothing here. Try another source.",
+  "Images": "Images", "Sons": "Audio", "Vidéos": "Videos",
+  "Grapper la sélection ({n})": "Grab selection ({n})", "Tout grapper ({n})": "Grab all ({n})",
+  "{title} — {n} fichiers": "{title} — {n} files", "Je fouille la page…": "Scanning the page…",
+  "Rien à grapper sur cette page.": "Nothing to grab on this page.", "Un PDF trouvé, je le remonte.": "Found one PDF, downloading it.",
+  "déplacé ou supprimé": "moved or deleted", "Dossier": "Folder", "Ouvrir": "Open", "Rien pour l’instant.": "Nothing yet.",
+  "Démarrage…": "Starting…", "Voir le fichier": "Show file", "Annuler": "Cancel", "Fermer": "Close",
+  "Annulation…": "Cancelling…", "Annulé · le fichier en cours a été supprimé": "Cancelled · the unfinished file was removed",
+  "En file d’attente…": "Queued…", "Remonté à bord": "Done", "Fichier {track}": "File {track}",
+  "reste {eta}": "{eta} left", "Préparation du fichier…": "Preparing the file…",
+};
+let lang = "__LANG__" === "fr" ? "fr" : "en";
+const t = (text, values = {}) =>
+  (lang === "en" && EN[text] || text).replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
+
+// Les textes écrits dans la page, avec leur version française d'origine.
+const fixed = [];
+const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) {
+  const node = walker.currentNode, original = node.textContent, text = original.trim();
+  if (text && !node.parentElement.closest("script, #language"))
+    fixed.push(() => { node.textContent = original.replace(text, () => t(text)); });
+}
+for (const node of document.querySelectorAll("[placeholder], [title], [aria-label]"))
+  for (const name of ["placeholder", "title", "aria-label"]) {
+    const text = node.getAttribute(name);
+    if (text) fixed.push(() => node.setAttribute(name, t(text)));
+  }
+function translate() {
+  document.documentElement.lang = lang;
+  for (const apply of fixed) apply();
+}
+translate();
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -211,13 +275,13 @@ async function api(path, body) {
     method: body ? "POST" : "GET",
     headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
-  }).catch(() => { throw new Error("L'application est fermée : relance-la."); });
-  const data = await response.json().catch(() => { throw new Error("Réponse illisible : recharge la page."); });
+  }).catch(() => { throw new Error(t("L'application est fermée : relance-la.")); });
+  const data = await response.json().catch(() => { throw new Error(t("Réponse illisible : recharge la page.")); });
   if (!response.ok) throw new Error(data.error);
   return data;
 }
 
-const size = bytes => !bytes ? "" : bytes > 1e9 ? `≈ ${(bytes / 1e9).toFixed(1)} Go` : `≈ ${Math.max(1, Math.round(bytes / 1e6))} Mo`;
+const size = bytes => !bytes ? "" : bytes > 1e9 ? `≈ ${(bytes / 1e9).toFixed(1)} ${t("Go")}` : `≈ ${Math.max(1, Math.round(bytes / 1e6))} ${t("Mo")}`;
 const time = s => !s ? "" : [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s % 60)]
   .filter((v, i) => i || v).map((v, i) => i ? String(v).padStart(2, "0") : v).join(":");
 
@@ -227,7 +291,7 @@ function status(id, text, isError) {
 }
 
 function row(title, detail, onClick, image, ...more) {
-  const button = el("button", { textContent: "Grapper" });
+  const button = el("button", { textContent: t("Grapper") });
   button.onclick = onClick;
   const node = el("div", { className: "row" },
     el("div", { className: "info" }, el("strong", { textContent: title }),
@@ -255,11 +319,11 @@ $("video-form").addEventListener("submit", async event => {
   event.preventDefault();
   $("analyze").disabled = true;
   $("result").hidden = true;
-  status("video-status", "Analyse en cours…");
+  status("video-status", t("Analyse en cours…"));
   try {
     const video = current = await api("/api/analyze", { url: $("url").value });
     $("title").textContent = video.title;
-    $("meta").textContent = [video.channel, video.count ? `Playlist · ${video.count} vidéos` : time(video.duration), video.note]
+    $("meta").textContent = [video.channel, video.count ? t("Playlist · {n} vidéos", { n: video.count }) : time(video.duration), video.note]
       .filter(Boolean).join(" · ");
     $("thumb").src = video.thumbnail || "";
     $("thumb").hidden = !video.thumbnail;
@@ -282,7 +346,7 @@ $("video-form").addEventListener("submit", async event => {
   }
   $("analyze").disabled = false;
 });
-$("thumbnail").onclick = () => follow(`${current.title} — miniature`, "/api/thumbnail", { id: current.id });
+$("thumbnail").onclick = () => follow(`${current.title} — ${t("miniature")}`, "/api/thumbnail", { id: current.id });
 
 /* ---------- Musique ---------- */
 let source = "youtube", kind = "song", round = 0;
@@ -295,7 +359,7 @@ const HINTS = {
 function refresh() {
   $("kinds").hidden = source !== "youtube";
   $("format-label").hidden = source === "archive";
-  $("hint").textContent = HINTS[source];
+  $("hint").textContent = t(HINTS[source]);
   for (const b of $("sources").children) b.setAttribute("aria-pressed", b.dataset.v === source);
   for (const b of $("kinds").children) b.setAttribute("aria-pressed", b.dataset.v === kind);
 }
@@ -305,13 +369,13 @@ async function search() {
   const mine = ++round;
   $("results").hidden = true;
   $("search").disabled = true;
-  status("music-status", "Je sonde les fonds…");
+  status("music-status", t("Je sonde les fonds…"));
   try {
     const { results } = await api("/api/music/search", { query: $("query").value, source, kind });
     if (mine !== round) return;
     $("results").replaceChildren(...results.map(musicRow));
     $("results").hidden = !results.length;
-    status("music-status", results.length ? "" : "Rien trouvé ici. Essaie une autre source.");
+    status("music-status", results.length ? "" : t("Rien trouvé ici. Essaie une autre source."));
   } catch (error) {
     if (mine !== round) return;
     status("music-status", error.message, true);
@@ -324,7 +388,7 @@ function musicRow(r) {
                             { id: r.id, format: $("format").value });
   const more = [];
   if (r.kind === "album" && r.source === "youtube") {
-    const list = el("button", { textContent: "Titres", className: "ghost" });
+    const list = el("button", { textContent: t("Titres"), className: "ghost" });
     list.onclick = async () => {
       const open = list.closest(".row").nextElementSibling;
       if (open?.classList.contains("tracks")) return open.remove();
@@ -380,27 +444,27 @@ function draw() {
 function count(items) {
   const chosen = items.filter(r => picked.has(r.id));
   const list = chosen.length ? chosen : items;
-  $("all").textContent = chosen.length ? `Grapper la sélection (${chosen.length})` : `Tout grapper (${items.length})`;
+  $("all").textContent = chosen.length ? t("Grapper la sélection ({n})", { n: chosen.length }) : t("Tout grapper ({n})", { n: items.length });
   $("all").hidden = items.length < 2 && !chosen.length;
   $("all").onclick = () => grab(list.map(r => r.id),
-    list.length === 1 ? list[0].title : `${page.title || "Page web"} — ${list.length} fichiers`);
+    list.length === 1 ? list[0].title : t("{title} — {n} fichiers", { title: page.title || t("Page web"), n: list.length }));
 }
 
 $("web-form").addEventListener("submit", async event => {
   event.preventDefault();
   $("scan").disabled = true;
   $("web-toolbar").hidden = $("files").hidden = $("images").hidden = true;
-  status("web-status", "Je fouille la page…");
+  status("web-status", t("Je fouille la page…"));
   try {
     page = await api("/api/web/scan", { url: $("page").value });
     picked.clear();
     const counts = {};
     for (const r of page.results) counts[r.type] = (counts[r.type] || 0) + 1;
-    const types = Object.keys(NAMES).filter(t => counts[t]);
-    $("types").replaceChildren(...types.map(t => {
-      const chip = el("button", { type: "button", textContent: `${NAMES[t]} ${counts[t]}` });
-      chip.dataset.v = t;
-      chip.onclick = () => { filter = t; draw(); };
+    const types = Object.keys(NAMES).filter(kind => counts[kind]);
+    $("types").replaceChildren(...types.map(kind => {
+      const chip = el("button", { type: "button", textContent: `${t(NAMES[kind])} ${counts[kind]}` });
+      chip.dataset.v = kind;
+      chip.onclick = () => { filter = kind; draw(); };
       return chip;
     }));
     filter = types[0];
@@ -408,8 +472,8 @@ $("web-form").addEventListener("submit", async event => {
     if (types.length) draw();
     const pdfs = page.results.filter(r => r.type === "pdf");
     if (pdfs.length === 1) grab([pdfs[0].id], pdfs[0].title);
-    status("web-status", !types.length ? "Rien à grapper sur cette page."
-      : pdfs.length === 1 ? "Un PDF trouvé, je le remonte." : "");
+    status("web-status", !types.length ? t("Rien à grapper sur cette page.")
+      : pdfs.length === 1 ? t("Un PDF trouvé, je le remonte.") : "");
   } catch (error) {
     status("web-status", error.message, true);
   }
@@ -434,17 +498,28 @@ async function loadState() {
     };
     return el("div", { className: "row" },
       el("div", { className: "info" }, el("strong", { textContent: e.label }),
-        el("div", { className: "muted", textContent: new Date(e.time * 1000).toLocaleString("fr-FR",
-          { dateStyle: "medium", timeStyle: "short" }) + (e.exists ? "" : " · déplacé ou supprimé") })),
-      el("div", { className: "actions" }, act("Dossier", "reveal", "ghost"), act("Ouvrir", "open", "")));
+        el("div", { className: "muted", textContent: new Date(e.time * 1000).toLocaleString(lang === "fr" ? "fr-FR" : "en-US",
+          { dateStyle: "medium", timeStyle: "short" }) + (e.exists ? "" : " · " + t("déplacé ou supprimé")) })),
+      el("div", { className: "actions" }, act(t("Dossier"), "reveal", "ghost"), act(t("Ouvrir"), "open", "")));
   }));
-  if (!history.length) $("history").append(el("div", { className: "row muted", textContent: "Rien pour l’instant." }));
+  if (!history.length) $("history").append(el("div", { className: "row muted", textContent: t("Rien pour l’instant.") }));
 }
 const change = (path, body) => api(path, body).catch(report).then(loadState);
 $("clear").onclick = () => change("/api/history/clear", {});
 $("choose").onclick = () => change("/api/settings/folder", {});
 $("parallel").onchange = () => change("/api/settings", { parallel: +$("parallel").value });
 $("notify").onchange = () => change("/api/settings", { notify: $("notify").checked });
+
+$("language").value = lang;
+$("language").onchange = () => api("/api/settings", { language: $("language").value }).then(settings => {
+  lang = settings.language;
+  translate();
+  refresh();
+  // Les résultats affichés viennent du serveur dans l'ancienne langue : on les retire.
+  $("result").hidden = $("results").hidden = $("web-toolbar").hidden = $("files").hidden = $("images").hidden = true;
+  for (const id of ["video-status", "music-status", "web-status"]) status(id, "");
+  loadState();
+}).catch(report);
 
 /* ---------- Glisser un lien sur la fenêtre ---------- */
 const VIDEO_SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|soundcloud\.com|bandcamp\.com|tiktok\.com|twitch\.tv|instagram\.com|twitter\.com|x\.com)$/;
@@ -464,11 +539,11 @@ addEventListener("drop", e => {
 
 /* ---------- Suivi des téléchargements ---------- */
 async function follow(label, path, body) {
-  const text = el("div", { className: "muted", textContent: "Démarrage…" });
+  const text = el("div", { className: "muted", textContent: t("Démarrage…") });
   const fill = el("i");
   const rope = el("div", { className: "rope busy" }, fill);
-  const reveal = el("button", { textContent: "Voir le fichier", hidden: true });
-  const cancel = el("button", { textContent: "Annuler", className: "ghost" });
+  const reveal = el("button", { textContent: t("Voir le fichier"), hidden: true });
+  const cancel = el("button", { textContent: t("Annuler"), className: "ghost" });
   $("jobs").prepend(el("div", { className: "card job" },
     el("div", { className: "row" },
       el("div", { className: "info" }, el("strong", { textContent: label }), text), cancel, reveal),
@@ -476,8 +551,8 @@ async function follow(label, path, body) {
   cancel.onclick = () => { cancel.disabled = true; };
   const close = () => {
     const card = text.closest(".job");
-    const button = el("button", { textContent: "×", className: "ghost close", title: "Fermer" });
-    button.setAttribute("aria-label", "Fermer");
+    const button = el("button", { textContent: "×", className: "ghost close", title: t("Fermer") });
+    button.setAttribute("aria-label", t("Fermer"));
     button.onclick = () => card.remove();
     card.querySelector(".row").append(button);
   };
@@ -486,8 +561,8 @@ async function follow(label, path, body) {
     const { job } = await api(path, body);
     reveal.onclick = () => api("/api/reveal", { job }).catch(report);
     const stop = () => {
-      cancel.disabled = true; cancel.textContent = "Annulation…";
-      api("/api/cancel", { job }).catch(() => { cancel.disabled = false; cancel.textContent = "Annuler"; });
+      cancel.disabled = true; cancel.textContent = t("Annulation…");
+      api("/api/cancel", { job }).catch(() => { cancel.disabled = false; cancel.textContent = t("Annuler"); });
     };
     cancel.onclick = stop;
     if (cancel.disabled) stop();  // cliqué avant que le serveur ait répondu
@@ -505,24 +580,24 @@ async function follow(label, path, body) {
       if (state.state === "error") throw new Error(state.error);
       if (state.state === "cancelled") {
         rope.hidden = cancel.hidden = true;
-        text.textContent = "Annulé · le fichier en cours a été supprimé";
+        text.textContent = t("Annulé · le fichier en cours a été supprimé");
         close();
         return;
       }
-      if (state.state === "queued") text.textContent = "En file d’attente…";
+      if (state.state === "queued") text.textContent = t("En file d’attente…");
       if (state.state === "done") {
-        text.textContent = state.warning || "Remonté à bord";
+        text.textContent = state.warning || t("Remonté à bord");
         break;
       }
-      const track = state.track ? `Fichier ${state.track} · ` : "";
+      const track = state.track ? t("Fichier {track}", { track: state.track }) + " · " : "";
       if (state.state === "downloading") {
         rope.className = "rope";
         fill.style.width = `${state.percent}%`;
-        text.textContent = track + [`${Math.round(state.percent)} %`, state.speed, state.eta && `reste ${state.eta}`].filter(Boolean).join(" · ");
+        text.textContent = track + [`${Math.round(state.percent)} %`, state.speed, state.eta && t("reste {eta}", { eta: state.eta })].filter(Boolean).join(" · ");
       } else if (state.state === "converting") {
         rope.className = "rope busy";
         fill.style.width = "";
-        text.textContent = track + "Préparation du fichier…";
+        text.textContent = track + t("Préparation du fichier…");
       }
     }
     rope.hidden = cancel.hidden = true;

@@ -12,7 +12,7 @@
 
 <p align="center"><b>Paste a link, pick a quality, done.</b> Grappi is a simple desktop GUI for <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> that also grabs PDFs, images and documents from any web page. Everything runs on your own computer: no account, no ads, no tracking.</p>
 
-<p align="center"><a href="README.fr.md">Lire en français</a> · The interface is in French.</p>
+<p align="center"><a href="README.fr.md">Lire en français</a> · The app is available in English (default) and French.</p>
 
 ## Features
 
@@ -22,6 +22,7 @@
 | 🎵 **Music downloader** | Search songs and albums on YouTube Music, SoundCloud and Internet Archive (lossless FLAC). M4A, Opus or MP3. |
 | 📄 **PDF, image & file grabber** | Paste a page address: Grappi lists its PDFs (including ones shown in a flipbook viewer), images, documents, audio and video. |
 | 🗂️ **Tidy by default** | Files are sorted into Video, Audio, PDF, Images and Documents folders, with a history. |
+| 🌍 **English or French** | Switch the language in the settings. |
 | ⏸️ **In control** | Download queue, progress bars, cancel at any time without leftover partial files. |
 
 ## Screenshots
