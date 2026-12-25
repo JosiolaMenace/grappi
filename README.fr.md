@@ -48,3 +48,7 @@ Ces fichiers expirent au bout de 90 jours. L'application n'est pas signée : si 
 - Ne télécharge que ce que tu as le droit de conserver, en respectant les conditions de chaque site.
 - Grappi n'est affilié à aucun des services cités.
 - Tests, sans Internet : `python3 -m unittest discover tests`
+
+## Licence
+
+[GPL-3.0](LICENSE) : tu peux utiliser, modifier et partager Grappi ; les versions modifiées que tu distribues doivent rester ouvertes, sous la même licence.

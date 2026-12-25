@@ -75,6 +75,10 @@ Python standard library for the local server, one HTML file for the interface, a
 python3 -m unittest discover tests
 ```
 
+## License
+
+[GPL-3.0](LICENSE): you may use, modify and share Grappi; modified versions you distribute must stay open source under the same license.
+
 ## Legal
 
 Only download content you have the right to keep, and follow each website's terms of service. Grappi is not affiliated with or endorsed by YouTube, Google, SoundCloud or any other service named here.
