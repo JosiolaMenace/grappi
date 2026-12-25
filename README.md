@@ -6,7 +6,7 @@ Petit outil de bureau pour récupérer des vidéos, de la musique et des PDF.
 - **Musique** : recherche de titres et d'albums (YouTube Music, SoundCloud, Internet Archive).
 - **PDF** : colle l'adresse d'une page, Grappi repère les PDF qu'elle contient.
 
-Les fichiers arrivent dans Téléchargements (musique et PDF : sous-dossier `Grappi`).
+Les fichiers sont rangés dans `Téléchargements/Grappi` : **Vidéo**, **Audio** (musique, albums, audio des vidéos) et **PDF**.
 
 ## Mac
 

@@ -13,7 +13,8 @@ from urllib.parse import quote, quote_plus, urlencode
 import tasks
 
 PARALLEL = 4  # titres d'un album téléchargés en même temps
-FOLDER = Path.home() / "Downloads" / "Grappi"
+ROOT = Path.home() / "Downloads" / "Grappi"
+VIDEO_FOLDER, FOLDER, PDF_FOLDER = ROOT / "Vidéo", ROOT / "Audio", ROOT / "PDF"
 FORMATS = {"m4a", "opus", "mp3"}
 
 items = {}  # id de résultat -> ce qu'il faut pour le télécharger

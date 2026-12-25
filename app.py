@@ -21,7 +21,6 @@ import tasks
 from tasks import PIPES, Job
 
 ROOT = Path(__file__).resolve().parent
-DOWNLOADS = Path.home() / "Downloads"
 TOKEN = secrets.token_urlsafe(24)
 PORT = int(os.environ.get("YTDL_PORT", "8917"))
 
@@ -179,7 +178,8 @@ def download_command(url, choice):
     cmd += [
         "--embed-metadata",
     ]
-    return cmd, url, DOWNLOADS, f"%(title).150B ({suffix}) [%(id)s].%(ext)s"
+    folder = music.VIDEO_FOLDER if key.startswith("v") else music.FOLDER
+    return cmd, url, folder, f"%(title).150B ({suffix}) [%(id)s].%(ext)s"
 
 
 def run_job(job, command, url, folder, name):

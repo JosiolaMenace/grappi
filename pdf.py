@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urldefrag, urljoin, urlparse
 
-from music import FOLDER, clean
+from music import PDF_FOLDER, clean
 
 found = {}  # id -> (adresse du PDF, page d'origine)
 AGENT = "Mozilla/5.0 (compatible; Grappi/1.0)"
@@ -135,7 +135,7 @@ def download(job, pdf_id):
                 raise ValueError("Ce lien ne donne pas un PDF (il faut peut-être être connecté au site).")
             name = response.headers.get_filename() or unquote(Path(urlparse(response.geturl()).path).name)
             name = clean(re.sub(r"\.pdf$", "", name or "document", flags=re.I)) + ".pdf"
-            folder = FOLDER / "PDF"
+            folder = PDF_FOLDER
             folder.mkdir(parents=True, exist_ok=True)
             target = free_path(folder, name)
             partial = target.with_name(target.name + ".part")
