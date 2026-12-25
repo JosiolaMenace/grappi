@@ -7,6 +7,7 @@ import secrets
 import subprocess
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlencode
 
@@ -27,7 +28,9 @@ def fetch_json(url):
 
 def clean(name):
     """Rend un nom utilisable comme fichier ou dossier."""
-    return re.sub(r'[/\\:*?"<>|\x00-\x1f]+', " ", str(name)).strip(" .")[:120] or "Sans titre"
+    name = re.sub(r'[/\\:*?"<>|\x00-\x1f]+', " ", str(name)).strip(" .")[:120] or "Sans titre"
+    # Windows refuse ces noms, avec ou sans extension.
+    return "_" + name if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name) else name
 
 
 def register(source, kind, ref, title, artist, image="", detail=""):
@@ -204,14 +207,29 @@ def save_cover(folder, url):
         request = urllib.request.Request(url, headers={"User-Agent": "Grappi/1.0"})
         with urllib.request.urlopen(request, timeout=30) as response:
             data = response.read(10_000_000)
+            if len(data) < min(int(response.headers.get("Content-Length") or 0), 10_000_000):
+                return
         folder.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    except OSError:
+    except (OSError, HTTPException):
         pass
 
 
 def album_folder(item):
     return config.folder("Audio") / clean(f"{item['artist']} - {item['title']}" if item["artist"] else item["title"])
+
+
+def archive_target(folder, name, taken):
+    """Chemin d'un fichier de la fiche : sous-dossiers (disques) et extension conservés."""
+    *parents, last = name.split("/")
+    for parent in parents:
+        folder = folder / clean(parent)
+    stem, suffix = clean(Path(last).stem), clean(Path(last).suffix or "flac")
+    target, number = folder / f"{stem}.{suffix}", 2
+    while str(target).lower() in taken:  # deux noms identiques une fois raccourcis
+        target, number = folder / f"{stem} ({number}).{suffix}", number + 1
+    taken.add(str(target).lower())
+    return target
 
 
 def download_archive(job, item):
@@ -228,13 +246,18 @@ def download_archive(job, item):
         folder.mkdir(parents=True, exist_ok=True)
         job["path"] = str(folder)
         save_cover(folder, item["image"])
+        taken = set()
         for index, file in enumerate(files, 1):
-            target = folder / clean(Path(file["name"]).name)
+            target = archive_target(folder, file["name"], taken)
             job.update(state="downloading", percent=0, track=f"{index}/{len(files)}", speed="", eta="")
             job.check()
-            if target.exists():
+            # Un fichier plus court qu'annoncé (ancienne coupure) est repris.
+            size = str(file.get("size") or "")
+            if target.exists() and (not size.isdigit() or target.stat().st_size >= int(size)):
                 continue
-            partial = target.with_name(target.name + ".part")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.with_name(target.name + f".{secrets.token_hex(3)}.part")
+            job.partials.add(partial)
             url = f"https://archive.org/download/{quote(ident)}/{quote(file['name'])}"
             request = urllib.request.Request(url, headers={"User-Agent": "Grappi/1.0"})
             with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as out:
@@ -246,8 +269,12 @@ def download_archive(job, item):
                     done += len(chunk)
                     if total:
                         job["percent"] = done * 100 / total
-            partial.rename(target)
+                if done < total:
+                    raise ValueError("Le téléchargement a été coupé : réessaie.")
+            partial.replace(target)
+            job.partials.discard(partial)
         job.update(state="done", percent=100)
     finally:
         if partial:
             partial.unlink(missing_ok=True)
+            job.partials.discard(partial)

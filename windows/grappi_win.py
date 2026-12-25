@@ -22,7 +22,7 @@ import app
 def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    address = f"http://127.0.0.1:{server.server_port}/"
+    address = app.address_of(server)
 
     if "--selftest" in sys.argv:
         # Utilisé par GitHub pour vérifier que l'exécutable construit fonctionne.

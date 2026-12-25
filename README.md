@@ -24,6 +24,8 @@ python3 -m venv .venv && .venv/bin/pip install "yt-dlp[default]"
 
 Puis glisse `Grappi.app` dans Applications. Si les téléchargements cessent de marcher, lance `Mettre à jour.command`.
 
+Tests (sans Internet) : `python3 -m unittest discover tests`
+
 ## Windows
 
 1. Sur GitHub : onglet **Actions**, dernière exécution de « Grappi Windows », fichier **Grappi-Windows**.

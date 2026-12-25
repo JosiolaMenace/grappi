@@ -1,9 +1,12 @@
 """Fouille une page web : PDF, documents, images, sons et vidéos."""
 
 import html
+import ipaddress
 import mimetypes
 import re
 import secrets
+import socket
+import threading
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
@@ -14,6 +17,7 @@ import config
 from music import clean
 
 found = {}  # id -> {url, referer, type}
+naming = threading.Lock()  # choisir un nom libre et le prendre d'un seul geste
 AGENT = "Mozilla/5.0 (compatible; Grappi/1.0)"
 # Pas de programmes (.exe, .dmg, .pkg...) : Grappi ne ramène que des contenus.
 TYPES = {
@@ -28,12 +32,35 @@ FOLDERS = {"pdf": "PDF", "image": "Images", "audio": "Audio", "video": "Vidéo",
 
 
 def extension(url):
-    return Path(unquote(urlparse(url).path)).suffix.lower().lstrip(".")
+    try:
+        path = urlparse(url).path
+    except ValueError:  # adresse mal formée sur la page
+        return ""
+    return Path(unquote(path)).suffix.lower().lstrip(".")
 
 
 def type_of(url):
     ext = extension(url)
     return next((kind for kind, exts in TYPES.items() if ext in exts), None)
+
+
+def is_local(url):
+    """Vrai si l'adresse mène à cet ordinateur ou au réseau local."""
+    try:
+        addresses = socket.getaddrinfo(urlparse(url).hostname, None)
+        return any(not ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in addresses)
+    except (OSError, ValueError):  # nom inconnu : la connexion échouera d'elle-même
+        return False
+
+
+class Redirects(urllib.request.HTTPRedirectHandler):
+    def __init__(self, local_allowed):
+        self.local_allowed = local_allowed
+
+    def redirect_request(self, request, fp, code, message, headers, new_url):
+        if urlparse(new_url).scheme not in ("http", "https") or (not self.local_allowed and is_local(new_url)):
+            raise ValueError("Le site renvoie vers une adresse non autorisée.")
+        return super().redirect_request(request, fp, code, message, headers, new_url)
 
 
 def open_url(url, referer=None):
@@ -44,7 +71,8 @@ def open_url(url, referer=None):
     if referer:
         headers["Referer"] = quote(referer, safe=":/?#[]@!$&'()*+,;=%~")
     try:
-        return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=40)
+        opener = urllib.request.build_opener(Redirects(is_local(url)))
+        return opener.open(urllib.request.Request(url, headers=headers), timeout=40)
     except urllib.error.HTTPError as exc:
         raise ValueError(f"Le site refuse l'accès (erreur {exc.code}).") from exc
 
@@ -168,7 +196,11 @@ def scan(page):
     links = []
     for url, title, kind, sure in parser.links:
         # Visionneuse du type viewer.html?file=numero.pdf : on prend le fichier.
-        inner = [v for _, v in parse_qsl(urlparse(url).query) if extension(v) == "pdf"]
+        try:
+            query = urlparse(url).query
+        except ValueError:  # un lien mal formé ne doit pas gâcher toute la page
+            continue
+        inner = [v for _, v in parse_qsl(query) if extension(v) == "pdf"]
         links.append((inner[0], title, "pdf", True) if inner else (url, title, kind, sure))
     links += [(url, "", "pdf", True) for url in hidden_pdfs(text)]
     # Les liens seulement intitulés « PDF » (rubriques, aide...) ne servent qu'à défaut de mieux.
@@ -176,13 +208,24 @@ def scan(page):
         links = [l for l in links if not (l[2] == "pdf" and not l[3])]
 
     results, seen, counts = [], set(), {}
+    # Seule une page elle-même locale peut mener au réseau local.
+    local_page, local_hosts = is_local(final), {}
     for url, title, kind, _ in links:
         if not kind or re.search(r"/(category|tag)/", url):
             continue
-        url = urldefrag(urljoin(final, url))[0]
+        try:
+            url = urldefrag(urljoin(final, url))[0]
+        except ValueError:
+            continue
         if url in seen or urlparse(url).scheme not in ("http", "https") or counts.get(kind, 0) >= 150:
             continue
         seen.add(url)
+        if not local_page:
+            host = urlparse(url).netloc
+            if host not in local_hosts:
+                local_hosts[host] = is_local(url)
+            if local_hosts[host]:
+                continue
         counts[kind] = counts.get(kind, 0) + 1
         results.append(register(url, final, kind, title))
     return {"title": parser.title.strip(), "results": results}
@@ -230,6 +273,7 @@ def download(job, item_id, subfolder=""):
             target = free_path(folder, name)
             partial = target.with_name(target.name + f".{secrets.token_hex(3)}.part")
             total = int(response.headers.get("Content-Length") or 0)
+            job.partials.add(partial)
             job.update(state="downloading", speed="", eta="")
             with open(partial, "wb") as out:
                 done, chunk = 0, start
@@ -240,9 +284,14 @@ def download(job, item_id, subfolder=""):
                     if total:
                         job["percent"] = min(100, done * 100 / total)
                     chunk = response.read(256 * 1024)
-            target = free_path(folder, name)
-            partial.replace(target)
+                # Connexion coupée : read() s'arrête sans erreur, il faut compter.
+                if done < total:
+                    raise ValueError("Le téléchargement a été coupé : réessaie.")
+            with naming:
+                target = free_path(folder, name)
+                partial.replace(target)
         job.update(state="done", percent=100, path=str(target))
     finally:
         if partial:
             partial.unlink(missing_ok=True)
+            job.partials.discard(partial)

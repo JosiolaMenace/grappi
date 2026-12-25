@@ -2,7 +2,7 @@
 import AppKit
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate {
     var window: NSWindow!
     var web: WKWebView!
     let server = Process()
@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Recherches et téléchargements")
         web = WKWebView(frame: .zero)
+        web.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
@@ -55,6 +56,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.web.load(URLRequest(url: url))
             }
         }
+    }
+
+    // Sans cela, WKWebView ignore les messages d'erreur de la page.
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.runModal()
+        completionHandler()
     }
 
     func fail(_ message: String) {

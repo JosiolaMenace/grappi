@@ -7,7 +7,7 @@ command -v ffmpeg >/dev/null || { echo "ffmpeg manque : brew install ffmpeg"; re
 
 if ! .venv/bin/python -c "import yt_dlp" 2>/dev/null; then
   echo "Première installation de yt-dlp…"
-  python3 -m venv .venv && .venv/bin/pip install --quiet "yt-dlp[default]" \
+  python3 -m venv .venv && .venv/bin/pip install --quiet --upgrade pip && .venv/bin/pip install --quiet "yt-dlp[default]" \
     || { echo "L'installation a échoué."; read; exit 1; }
 fi
 

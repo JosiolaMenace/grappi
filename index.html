@@ -212,7 +212,7 @@ async function api(path, body) {
     headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
   }).catch(() => { throw new Error("L'application est fermée : relance-la."); });
-  const data = await response.json();
+  const data = await response.json().catch(() => { throw new Error("Réponse illisible : recharge la page."); });
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -417,15 +417,19 @@ $("web-form").addEventListener("submit", async event => {
 });
 
 /* ---------- Historique et réglages ---------- */
+const report = error => alert(error.message);
+
 async function loadState() {
-  const { settings, history } = await api("/api/state");
+  const state = await api("/api/state").catch(report);
+  if (!state) return;
+  const { settings, history } = state;
   $("folder").textContent = settings.folder;
   $("parallel").value = settings.parallel;
   $("notify").checked = settings.notify;
   $("history").replaceChildren(...history.map(e => {
     const act = (textContent, action, className) => {
       const b = el("button", { textContent, className, disabled: !e.exists });
-      b.onclick = () => api(`/api/history/${action}`, { id: e.id }).catch(error => alert(error.message));
+      b.onclick = () => api(`/api/history/${action}`, { id: e.id }).catch(report);
       return b;
     };
     return el("div", { className: "row" },
@@ -436,13 +440,14 @@ async function loadState() {
   }));
   if (!history.length) $("history").append(el("div", { className: "row muted", textContent: "Rien pour l’instant." }));
 }
-$("clear").onclick = async () => { await api("/api/history/clear", {}); loadState(); };
-$("choose").onclick = async () => { await api("/api/settings/folder", {}); loadState(); };
-$("parallel").onchange = () => api("/api/settings", { parallel: +$("parallel").value });
-$("notify").onchange = () => api("/api/settings", { notify: $("notify").checked });
+const change = (path, body) => api(path, body).catch(report).then(loadState);
+$("clear").onclick = () => change("/api/history/clear", {});
+$("choose").onclick = () => change("/api/settings/folder", {});
+$("parallel").onchange = () => change("/api/settings", { parallel: +$("parallel").value });
+$("notify").onchange = () => change("/api/settings", { notify: $("notify").checked });
 
 /* ---------- Glisser un lien sur la fenêtre ---------- */
-const VIDEO_SITES = /(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|soundcloud\.com|bandcamp\.com|tiktok\.com|twitch\.tv|instagram\.com|twitter\.com|x\.com)$/;
+const VIDEO_SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|soundcloud\.com|bandcamp\.com|tiktok\.com|twitch\.tv|instagram\.com|twitter\.com|x\.com)$/;
 addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("dropping"); });
 addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
 addEventListener("drop", e => {
@@ -479,13 +484,24 @@ async function follow(label, path, body) {
   $("jobs").scrollIntoView({ behavior: "smooth", block: "nearest" });
   try {
     const { job } = await api(path, body);
-    reveal.onclick = () => api("/api/reveal", { job });
-    const stop = () => { cancel.disabled = true; cancel.textContent = "Annulation…"; api("/api/cancel", { job }); };
+    reveal.onclick = () => api("/api/reveal", { job }).catch(report);
+    const stop = () => {
+      cancel.disabled = true; cancel.textContent = "Annulation…";
+      api("/api/cancel", { job }).catch(() => { cancel.disabled = false; cancel.textContent = "Annuler"; });
+    };
     cancel.onclick = stop;
     if (cancel.disabled) stop();  // cliqué avant que le serveur ait répondu
+    let missed = 0;
     while (true) {
       await new Promise(resolve => setTimeout(resolve, 600));
-      const state = await api(`/api/job?id=${job}`);
+      let state;
+      try {
+        state = await api(`/api/job?id=${job}`);
+        missed = 0;
+      } catch (error) {
+        if (++missed < 10) continue;  // un raté passager : le téléchargement continue
+        throw error;
+      }
       if (state.state === "error") throw new Error(state.error);
       if (state.state === "cancelled") {
         rope.hidden = cancel.hidden = true;

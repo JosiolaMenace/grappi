@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Grappi : petit serveur local et son interface."""
 
+import glob
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import sys
 import threading
 import time
 import webbrowser
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -208,7 +210,7 @@ def analyze(url):
         raise ValueError("C'est un direct en cours : réessaie une fois terminé.")
     video, audio = build_choices(info)
     thumbnail = None
-    if common["thumbnail"]:
+    if common["thumbnail"] and (web.is_local(url) or not web.is_local(common["thumbnail"])):
         thumbnail = web.register(common["thumbnail"], url, "image", common["title"])["id"]
         web.found[thumbnail]["name"] = common["title"]
     videos[video_id] = {"url": url, "title": common["title"], "thumbnail": thumbnail,
@@ -231,16 +233,23 @@ def seconds(text):
     return total
 
 
+def suffix_of(key):
+    """La qualité, telle qu'elle apparaît dans le nom du fichier."""
+    if key.startswith("v"):
+        return "vidéo" if key == "vbest" else key[1:] + "p"
+    codec, _, kbps = key.partition("-")
+    return f"{codec.upper()} {kbps}".strip()
+
+
 def download_command(url, choice, clip=(None, None)):
     key = choice["key"]
     cmd = ytdlp_base() + ["-f", choice["selector"]]
     is_video = key.startswith("v")
+    suffix = suffix_of(key)
     if is_video:
-        suffix = "vidéo" if key == "vbest" else key[1:] + "p"
         cmd += ["--merge-output-format", "mp4", "--remux-video", "mp4"]
     else:
         codec, _, kbps = key.partition("-")
-        suffix = f"{codec.upper()} {kbps}".strip()
         cmd += ["-x", "--audio-format", codec]
         if kbps:
             cmd += ["--audio-quality", kbps + "K"]
@@ -270,8 +279,15 @@ def run_job(job, command, url, folder, name, subtitles=False):
     success, path, output = tasks.run_ytdlp(job, command, url, folder, name, on_line)
     if not success:
         raise ValueError(error_message(output))
-    if subtitles and path and not fetch_subtitles(job, url, path):
-        job["warning"] = "Vidéo remontée, mais aucun sous-titre français ou anglais disponible."
+    if subtitles and path:
+        # La vidéo est déjà là : rien de ce qui suit ne doit la faire passer pour perdue.
+        try:
+            if not fetch_subtitles(job, url, path):
+                job["warning"] = "Vidéo remontée, mais sans sous-titres français ou anglais."
+        except tasks.Cancelled:
+            job["warning"] = "Vidéo remontée, sous-titres annulés."
+        except OSError:
+            job["warning"] = "Vidéo remontée, mais sans sous-titres français ou anglais."
     job.update(state="done", percent=100, path=str(path or folder))
 
 
@@ -279,12 +295,11 @@ def fetch_subtitles(job, url, video):
     """Sous-titres à côté de la vidéo, au même nom : les lecteurs les chargent tout seuls."""
     command = ytdlp_base() + ["--skip-download", "--write-subs", "--write-auto-subs", "--ignore-errors",
                               "--sub-langs", "fr,en,fr-orig,en-orig", "--convert-subs", "srt"]
-    before = set(video.parent.glob("*.srt"))
     name = video.stem.replace("%", "%%") + ".%(ext)s"
-    subprocess.run(command + ["-P", str(video.parent), "-o", name, "--", url],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, **PIPES)
-    job.check()
-    return bool(set(video.parent.glob("*.srt")) - before)
+    # Comme la vidéo : annulable, et les fichiers inachevés sont effacés.
+    tasks.run_ytdlp(job, command, url, video.parent, name, lambda line: None, timeout=120)
+    # Ceux d'un téléchargement précédent comptent aussi.
+    return any(video.parent.glob(glob.escape(video.stem) + ".*.srt"))
 
 
 def download_playlist(job, video, choice):
@@ -293,7 +308,7 @@ def download_playlist(job, video, choice):
     entries = []
     for number, url in video["entries"]:
         command = download_command(url, choice)[0]
-        entries.append((command, url, f"{number:03d} - %(title).130B [%(id).40B].%(ext)s"))
+        entries.append((command, url, f"{number:03d} - %(title).110B ({suffix_of(choice['key'])}) [%(id).40B].%(ext)s"))
     tasks.finish_many(job, folder, *tasks.download_many(job, folder, entries, 3))
 
 
@@ -306,11 +321,12 @@ def download_web(job, ids, title):
         job.check()
         single = Job()
         single.cancelled = job.cancelled
+        single.partials = job.partials
         try:
             web.download(single, item_id, title or "Page web")
             done += 1
             paths.append(single["path"])
-        except (ValueError, OSError):
+        except (ValueError, OSError, HTTPException):
             failed += 1
         job.update(state="downloading", speed="", eta="", track=f"{index}/{len(ids)}",
                    percent=index * 100 / len(ids))
@@ -343,10 +359,13 @@ def start(label, target, *args):
             target(job, *args)
         except tasks.Cancelled:
             job.update(state="cancelled")
+        except HTTPException:
+            job.update(state="error", error="La connexion a été coupée : réessaie.")
         except Exception as exc:
             job.update(state="error", error=str(exc))
         finally:
-            if job.cancelled.is_set():
+            # Un travail terminé le reste : son fichier est bien là.
+            if job.cancelled.is_set() and job.get("state") != "done":
                 job.update(state="cancelled")
             job.clean_up()
             if slot:
@@ -367,23 +386,28 @@ def shutdown():
         if job.get("state") not in ("done", "error", "cancelled"):
             job.cancel()
     deadline = time.time() + 3
-    while time.time() < deadline and any(job.temporary for job in list(jobs.values())):
+    while time.time() < deadline and any(job.temporary or job.partials for job in list(jobs.values())):
         time.sleep(0.05)
     for job in list(jobs.values()):
         job.clean_up()
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # une requête restée en suspens ne bloque pas un fil pour toujours
+
     def log_message(self, *args):
         pass
 
-    def send(self, status, body, content_type="application/json"):
+    def send(self, status, body, content_type="application/json", headers={}):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -393,13 +417,22 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
     def authorized(self):
-        return self.local_host() and self.headers.get("X-Token") == TOKEN
+        given = self.headers.get("X-Token") or ""
+        return self.local_host() and secrets.compare_digest(given.encode(), TOKEN.encode())
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        if parsed.path == "/" and self.local_host():
-            page = (ROOT / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
-            self.send(200, page.encode(), "text/html; charset=utf-8")
+        # La page contient le jeton : seul qui connaît l'adresse complète la reçoit.
+        key = parse_qs(parsed.query).get("k", [""])[0]
+        if parsed.path == "/" and self.local_host() and secrets.compare_digest(key.encode(), TOKEN.encode()):
+            nonce = secrets.token_urlsafe(16)
+            page = (ROOT / "index.html").read_text(encoding="utf-8")
+            page = page.replace("__TOKEN__", TOKEN).replace("<script>", f'<script nonce="{nonce}">')
+            self.send(200, page.encode(), "text/html; charset=utf-8", {
+                "Content-Security-Policy": "default-src 'none'; "
+                f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src http: https: data:; "
+                "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+                "Referrer-Policy": "no-referrer"})
         elif parsed.path == "/api/job" and self.authorized():
             job = jobs.get(parse_qs(parsed.query).get("id", [""])[0])
             self.send(200 if job else 404, job or {"error": "Téléchargement introuvable."})
@@ -415,7 +448,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
-            if length > 100_000:
+            if not 0 <= length <= 100_000:
                 raise ValueError("Requête trop grande.")
             data = json.loads(self.rfile.read(length))
             if self.path == "/api/analyze":
@@ -486,14 +519,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, config.save_settings({"folder": chosen}) if chosen else config.settings())
             else:
                 self.send(404, {"error": "Inconnu."})
-        except KeyError:
+        except (KeyError, TypeError):
             self.send(400, {"error": "Recharge la page et recommence."})
         except subprocess.TimeoutExpired:
             self.send(400, {"error": "YouTube met trop de temps à répondre."})
         except ValueError as exc:
             self.send(400, {"error": str(exc)})
-        except OSError:
+        except (OSError, HTTPException):
             self.send(400, {"error": "Impossible de joindre le site. Vérifie ta connexion."})
+
+
+def address_of(server):
+    return f"http://127.0.0.1:{server.server_port}/?k={TOKEN}"
 
 
 def main():
@@ -501,7 +538,7 @@ def main():
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    address = f"http://127.0.0.1:{server.server_port}/"
+    address = address_of(server)
     if os.environ.get("GRAPPI_APP"):
         # Lancé par Grappi.app : on lui donne l'adresse, et on s'arrête avec lui.
         print(address, flush=True)

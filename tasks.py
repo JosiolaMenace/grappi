@@ -50,7 +50,8 @@ class Job(dict):
         self.cancelled = threading.Event()
         self.lock = threading.Lock()
         self.processes = set()
-        self.temporary = set()
+        self.temporary = set()  # dossiers de travail de yt-dlp
+        self.partials = set()  # fichiers en cours d'écriture par Grappi
 
     def cancel(self):
         with self.lock:
@@ -66,9 +67,15 @@ class Job(dict):
         for folder in list(self.temporary):
             shutil.rmtree(folder, ignore_errors=True)
             self.temporary.discard(folder)
+        for partial in list(self.partials):
+            try:
+                partial.unlink(missing_ok=True)
+                self.partials.discard(partial)
+            except OSError:  # Windows : fichier encore ouvert
+                pass
 
 
-def run_ytdlp(job, command, url, folder, name, on_line):
+def run_ytdlp(job, command, url, folder, name, on_line, timeout=None):
     """Lance yt-dlp en travaillant dans un dossier temporaire, effacé quoi qu'il arrive.
 
     Seul le fichier terminé est déplacé dans « folder » : une annulation ne laisse rien.
@@ -79,13 +86,16 @@ def run_ytdlp(job, command, url, folder, name, on_line):
     temporary = tempfile.mkdtemp(prefix=".grappi-", dir=folder)
     job.temporary.add(temporary)
     full = command + PROGRESS + ["-P", f"home:{folder}", "-P", f"temp:{temporary}", "-o", name, "--", url]
-    path, output = None, []
+    path, output, timer = None, [], None
     try:
         with job.lock:
             job.check()
             process = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        start_new_session=not WINDOWS, **PIPES)
             job.processes.add(process)
+        if timeout:
+            timer = threading.Timer(timeout, kill_tree, [process])
+            timer.start()
         for line in process.stdout:
             line = line.rstrip("\n")
             if line.startswith("@F|"):
@@ -94,11 +104,14 @@ def run_ytdlp(job, command, url, folder, name, on_line):
                 on_line(line)
             else:
                 output.append(line)
+        process.stdout.close()
         success = process.wait() == 0
         job.processes.discard(process)
         job.check()
         return success, path, "\n".join(output)
     finally:
+        if timer:
+            timer.cancel()
         shutil.rmtree(temporary, ignore_errors=True)
         job.temporary.discard(temporary)
 
