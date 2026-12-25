@@ -2,11 +2,16 @@
 
 Petit outil de bureau pour récupérer des vidéos, de la musique et des PDF.
 
-- **Vidéo** : colle un lien YouTube, choisis la résolution ou l'audio seul.
-- **Musique** : recherche de titres et d'albums (YouTube Music, SoundCloud, Internet Archive).
-- **PDF** : colle l'adresse d'une page, Grappi repère les PDF qu'elle contient.
+- **Vidéo** : YouTube et de nombreux autres sites ; playlists, extraits (de 1:00 à 2:30), sous-titres, miniature, audio seul.
+- **Musique** : titres et albums (YouTube Music, SoundCloud, Internet Archive), liste des titres d'un album.
+- **Page web** : PDF, images, documents, sons et vidéos présents sur une page, à l'unité, par sélection ou tous.
+- **Historique** : retrouver et ouvrir ce qui a été téléchargé.
+- **Réglages** (⚙) : dossier de rangement, nombre de téléchargements simultanés, notifications.
 
-Les fichiers sont rangés dans `Téléchargements/Grappi` : **Vidéo**, **Audio** (musique, albums, audio des vidéos) et **PDF**.
+Chaque téléchargement s'annule, et on peut glisser un lien sur la fenêtre.
+Les fichiers sont rangés par type (Vidéo, Audio, PDF, Images, Documents), dans `Téléchargements/Grappi` par défaut.
+
+Grappi ne contourne ni les protections anticopie ni les accès réservés à un compte.
 
 ## Mac
 

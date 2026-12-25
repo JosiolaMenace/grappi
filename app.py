@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Téléchargeur YouTube : petit serveur local + interface dans le navigateur."""
+"""Grappi : petit serveur local et son interface."""
 
 import json
 import os
@@ -15,17 +15,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import config
 import music
-import pdf
 import tasks
+import web
 from tasks import PIPES, Job
 
 ROOT = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
 PORT = int(os.environ.get("YTDL_PORT", "8917"))
-
-YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com",
-                 "music.youtube.com", "youtu.be", "www.youtube-nocookie.com"}
 
 AUDIO_CHOICES = [
     {"key": "mp3-320", "label": "MP3 320 kbit/s", "note": "lisible partout", "kbps": 320},
@@ -37,6 +35,8 @@ AUDIO_CHOICES = [
 
 videos = {}  # id d'analyse -> {url, title, choices}
 jobs = {}    # id de téléchargement -> état
+running = threading.Condition()
+active = 0
 
 
 def ytdlp_base():
@@ -55,8 +55,8 @@ def ytdlp_base():
 
 def check_url(url):
     parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or parsed.hostname not in YOUTUBE_HOSTS:
-        raise ValueError("Ce lien n'est pas un lien YouTube.")
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Colle une adresse qui commence par http ou https.")
 
 
 def error_message(stderr):
@@ -93,7 +93,7 @@ def build_choices(info):
 
     best_by_height = {}
     for f in formats:
-        if f.get("vcodec") in (None, "none") or not f.get("height"):
+        if f.get("vcodec") == "none" or not f.get("height"):
             continue
         # Petit côté : une vidéo verticale 1080x1920 est bien du « 1080p ».
         quality = min(f["height"], f.get("width") or f["height"])
@@ -106,7 +106,7 @@ def build_choices(info):
     video = []
     for quality in sorted(best_by_height, reverse=True):
         (h264, fps, *_), f = best_by_height[quality]
-        has_audio = f.get("acodec") not in (None, "none")
+        has_audio = f.get("acodec") != "none"
         selector = f["format_id"]
         size = size_of(f, duration)
         if not has_audio and any_audio:
@@ -116,6 +116,7 @@ def build_choices(info):
             "key": f"v{quality}",
             "label": f"{quality}p" + (f" {round(fps)} i/s" if fps > 30 else ""),
             "note": "MP4 compatible partout" if h264 else "MP4 récent : utiliser VLC si QuickTime refuse",
+            "quality": quality,
             "size": size,
             "selector": selector,
         })
@@ -135,39 +136,82 @@ def build_choices(info):
                 continue
             audio.append({**choice, "size": size, "selector": selector})
 
+    only_audio = formats and all(f.get("vcodec") == "none" for f in formats)
+    if not video and not only_audio:  # le site n'annonce aucune résolution
+        video.append({"key": "vbest", "label": "Meilleure qualité", "note": "MP4", "size": 0,
+                      "selector": "bv*+ba/b"})
+    if not audio:
+        audio = [{**c, "size": 0, "selector": "ba/b"} for c in AUDIO_CHOICES if c["kbps"]]
+
     return video, audio
+
+
+PLAYLIST_CHOICES = {
+    "video": [{"key": f"v{h}", "label": f"MP4 jusqu'à {h}p", "note": "toute la liste", "size": 0,
+               "selector": f"bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}]+ba/b"}
+              for h in (1080, 720, 480)],
+    "audio": [{"key": k, "label": label, "note": "toute la liste", "size": 0, "selector": selector}
+              for k, label, selector in (("mp3-192", "MP3 192 kbit/s", "ba/b"),
+                                         ("m4a", "M4A (AAC)", "ba[ext=m4a]/ba/b"))],
+}
 
 
 def analyze(url):
     check_url(url)
-    result = subprocess.run(ytdlp_base() + ["--dump-single-json", "--", url],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90, **PIPES)
+    result = subprocess.run(ytdlp_base() + ["--flat-playlist", "--dump-single-json", "--", url],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120, **PIPES)
     if result.returncode != 0:
-        raise ValueError(error_message(result.stderr))
+        message = error_message(result.stderr)
+        if re.search(r"logged.in|log in|sign in|--cookies|private video", message, re.I):
+            message = "Ce site demande d'être connecté à un compte pour cette vidéo : Grappi ne le fait pas."
+        if "Unsupported URL" in message:
+            message = "Pas de vidéo repérée ici. Essaie l'onglet « Page web »."
+        raise ValueError(message)
     info = json.loads(result.stdout)
+    video_id = secrets.token_hex(8)
+    common = {"id": video_id, "title": info.get("title") or "Sans titre",
+              "channel": info.get("channel") or info.get("uploader"),
+              "thumbnail": info.get("thumbnail") or ((info.get("thumbnails") or [{}])[-1].get("url"))}
     if info.get("_type") == "playlist":
-        raise ValueError("C'est une playlist : colle le lien d'une seule vidéo.")
+        entries = [e["url"] for e in info.get("entries") or [] if e and e.get("url")][:200]
+        if not entries:
+            raise ValueError("Cette liste est vide ou privée.")
+        video, audio = PLAYLIST_CHOICES["video"], PLAYLIST_CHOICES["audio"]
+        videos[video_id] = {"url": url, "title": common["title"], "entries": entries,
+                            "choices": {c["key"]: c for c in video + audio}}
+        return {**common, "count": len(entries), "video": video, "audio": audio}
     if info.get("is_live"):
         raise ValueError("C'est un direct en cours : réessaie une fois terminé.")
     video, audio = build_choices(info)
-    video_id = secrets.token_hex(8)
-    videos[video_id] = {"url": url, "choices": {c["key"]: c for c in video + audio}}
-    return {
-        "id": video_id,
-        "title": info.get("title"),
-        "channel": info.get("channel") or info.get("uploader"),
-        "duration": info.get("duration"),
-        "thumbnail": info.get("thumbnail"),
-        "video": video,
-        "audio": audio,
-    }
+    thumbnail = None
+    if common["thumbnail"]:
+        thumbnail = web.register(common["thumbnail"], url, "image", common["title"])["id"]
+        web.found[thumbnail]["name"] = common["title"]
+    videos[video_id] = {"url": url, "title": common["title"], "thumbnail": thumbnail,
+                        "choices": {c["key"]: c for c in video + audio}}
+    return {**common, "duration": info.get("duration"), "video": video, "audio": audio,
+            "has_thumbnail": bool(thumbnail)}
 
 
-def download_command(url, choice):
+def seconds(text):
+    """« 90 », « 1:30 » ou « 1:02:03 » en secondes ; None si vide."""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    if not re.fullmatch(r"(\d+:){0,2}\d+", text):
+        raise ValueError("Écris les temps comme 1:30 ou 1:02:03.")
+    total = 0
+    for part in text.split(":"):
+        total = total * 60 + int(part)
+    return total
+
+
+def download_command(url, choice, clip=(None, None)):
     key = choice["key"]
     cmd = ytdlp_base() + ["-f", choice["selector"]]
-    if key.startswith("v"):
-        suffix = key[1:] + "p"
+    is_video = key.startswith("v")
+    if is_video:
+        suffix = "vidéo" if key == "vbest" else key[1:] + "p"
         cmd += ["--merge-output-format", "mp4", "--remux-video", "mp4"]
     else:
         codec, _, kbps = key.partition("-")
@@ -175,14 +219,19 @@ def download_command(url, choice):
         cmd += ["-x", "--audio-format", codec]
         if kbps:
             cmd += ["--audio-quality", kbps + "K"]
-    cmd += [
-        "--embed-metadata",
-    ]
-    folder = music.VIDEO_FOLDER if key.startswith("v") else music.FOLDER
-    return cmd, url, folder, f"%(title).150B ({suffix}) [%(id)s].%(ext)s"
+    start_at, end_at = clip
+    if start_at is not None or end_at is not None:
+        if end_at is not None and end_at <= (start_at or 0):
+            raise ValueError("La fin de l'extrait doit venir après le début.")
+        cmd += ["--download-sections", f"*{start_at or 0}-{'inf' if end_at is None else end_at}",
+                "--force-keyframes-at-cuts"]
+        suffix += f", extrait {start_at or 0}-{'fin' if end_at is None else end_at} s"
+    cmd += ["--embed-metadata"]
+    folder = config.folder("Vidéo" if is_video else "Audio")
+    return cmd, url, folder, f"%(title).150B ({suffix}) [%(id).40B].%(ext)s"
 
 
-def run_job(job, command, url, folder, name):
+def run_job(job, command, url, folder, name, subtitles=False):
     """Un seul fichier avec yt-dlp."""
     def on_line(line):
         if line.startswith("@P|"):
@@ -192,19 +241,80 @@ def run_job(job, command, url, folder, name):
         elif line.startswith("@C"):
             job.update(state="converting")
 
+    job.update(state="converting")
     success, path, output = tasks.run_ytdlp(job, command, url, folder, name, on_line)
     if not success:
         raise ValueError(error_message(output))
+    if subtitles and path and not fetch_subtitles(job, url, path):
+        job["warning"] = "Vidéo remontée, mais aucun sous-titre français ou anglais disponible."
     job.update(state="done", percent=100, path=str(path or folder))
 
 
-def start(target, *args):
+def fetch_subtitles(job, url, video):
+    """Sous-titres à côté de la vidéo, au même nom : les lecteurs les chargent tout seuls."""
+    command = ytdlp_base() + ["--skip-download", "--write-subs", "--write-auto-subs", "--ignore-errors",
+                              "--sub-langs", "fr,en,fr-orig,en-orig", "--convert-subs", "srt"]
+    before = set(video.parent.glob("*.srt"))
+    name = video.stem.replace("%", "%%") + ".%(ext)s"
+    subprocess.run(command + ["-P", str(video.parent), "-o", name, "--", url],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, **PIPES)
+    job.check()
+    return bool(set(video.parent.glob("*.srt")) - before)
+
+
+def download_playlist(job, video, choice):
+    is_video = choice["key"].startswith("v")
+    folder = config.folder("Vidéo" if is_video else "Audio") / music.clean(video["title"])
+    entries = []
+    for number, url in enumerate(video["entries"], 1):
+        command = download_command(url, choice)[0]
+        entries.append((command, url, f"{number:03d} - %(title).130B [%(id).40B].%(ext)s"))
+    tasks.finish_many(job, folder, *tasks.download_many(job, folder, entries, 3))
+
+
+def download_web(job, ids, title):
+    """Un ou plusieurs fichiers d'une page web."""
+    if len(ids) == 1:
+        return web.download(job, ids[0])
+    done, failed, paths = 0, 0, []
+    for index, item_id in enumerate(ids, 1):
+        job.check()
+        single = Job()
+        single.cancelled = job.cancelled
+        try:
+            web.download(single, item_id, title or "Page web")
+            done += 1
+            paths.append(single["path"])
+        except (ValueError, OSError):
+            failed += 1
+        job.update(state="downloading", speed="", eta="", track=f"{index}/{len(ids)}",
+                   percent=index * 100 / len(ids))
+    if not done:
+        raise ValueError("Aucun fichier n'a pu être téléchargé.")
+    job.update(state="done", percent=100, path=paths[0])
+    if failed:
+        job["warning"] = f"{done} sur {len(ids)} : les autres sont indisponibles."
+
+
+def start(label, target, *args):
     """Lance target(job, *args) en arrière-plan et renvoie l'identifiant du téléchargement."""
     job_id = secrets.token_hex(8)
     job = jobs[job_id] = Job()
 
     def work():
+        global active
+        slot = False
         try:
+            # File d'attente : pas plus de N téléchargements à la fois.
+            with running:
+                while active >= config.settings()["parallel"]:
+                    job.check()
+                    job.update(state="queued")
+                    running.wait(0.3)
+                job.check()
+                active += 1
+                slot = True
+            job.update(state="starting")
             target(job, *args)
         except tasks.Cancelled:
             job.update(state="cancelled")
@@ -214,6 +324,13 @@ def start(target, *args):
             if job.cancelled.is_set():
                 job.update(state="cancelled")
             job.clean_up()
+            if slot:
+                with running:
+                    active -= 1
+                    running.notify_all()
+            if job.get("state") == "done":
+                config.remember(job_id, label, job.get("path", ""))
+                config.notify(label)
 
     threading.Thread(target=work, daemon=True).start()
     return job_id
@@ -229,13 +346,6 @@ def shutdown():
         time.sleep(0.05)
     for job in list(jobs.values()):
         job.clean_up()
-
-
-def reveal(path):
-    if sys.platform == "win32":
-        subprocess.run(["explorer", "/select,", os.path.normpath(path)])
-    else:
-        subprocess.run(["open", "-R", path])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -268,6 +378,9 @@ class Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/job" and self.authorized():
             job = jobs.get(parse_qs(parsed.query).get("id", [""])[0])
             self.send(200 if job else 404, job or {"error": "Téléchargement introuvable."})
+        elif parsed.path == "/api/state" and self.authorized():
+            entries = [{**e, "exists": Path(e["path"]).exists()} for e in config.history()[:100]]
+            self.send(200, {"settings": config.settings(), "history": entries})
         else:
             self.send(403, {"error": "Accès refusé."})
 
@@ -277,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", 0))
-            if length > 10_000:
+            if length > 100_000:
                 raise ValueError("Requête trop grande.")
             data = json.loads(self.rfile.read(length))
             if self.path == "/api/analyze":
@@ -285,35 +398,67 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/download":
                 video = videos[data["id"]]
                 choice = video["choices"][data["key"]]
-                self.send(200, {"job": start(run_job, *download_command(video["url"], choice))})
+                label = f"{video['title']} — {choice['label']}"
+                if "entries" in video:
+                    job_id = start(label, download_playlist, video, choice)
+                else:
+                    clip = (seconds(data.get("start")), seconds(data.get("end")))
+                    plan = download_command(video["url"], choice, clip)
+                    subtitles = bool(data.get("subtitles")) and choice["key"].startswith("v") and clip == (None, None)
+                    job_id = start(label, run_job, *plan, subtitles)
+                self.send(200, {"job": job_id})
+            elif self.path == "/api/thumbnail":
+                video = videos[data["id"]]
+                self.send(200, {"job": start(video["title"] + " — miniature", web.download, video["thumbnail"])})
             elif self.path == "/api/music/search":
                 results = music.search(ytdlp_base, str(data["query"]), data["source"], data["kind"])
                 self.send(200, {"results": results})
+            elif self.path == "/api/music/tracks":
+                self.send(200, {"results": music.tracks(ytdlp_base, data["id"])})
             elif self.path == "/api/music/download":
                 item = music.items[data["id"]]
+                label = " — ".join(x for x in (item["artist"], item["title"]) if x)
                 if item["source"] == "archive":
-                    job_id = start(music.download_archive, item)
+                    job_id = start(label, music.download_archive, item)
                 else:
                     plan = music.command(ytdlp_base, item, data["format"])  # valide le format
                     if item["kind"] == "album":
-                        job_id = start(music.download_album, ytdlp_base, item, data["format"])
+                        job_id = start(label, music.download_album, ytdlp_base, item, data["format"])
                     else:
-                        job_id = start(run_job, *plan)
+                        job_id = start(label, run_job, *plan)
                 self.send(200, {"job": job_id})
-            elif self.path == "/api/pdf/scan":
-                self.send(200, {"results": pdf.scan(str(data["url"]))})
-            elif self.path == "/api/pdf/download":
-                if data["id"] not in pdf.found:
-                    raise KeyError(data["id"])
-                self.send(200, {"job": start(pdf.download, data["id"])})
+            elif self.path == "/api/web/scan":
+                self.send(200, web.scan(str(data["url"])))
+            elif self.path == "/api/web/download":
+                ids = [i for i in data["ids"] if i in web.found][:200]
+                if not ids:
+                    raise KeyError("ids")
+                title = str(data.get("title") or "")[:150]
+                label = str(data.get("label") or title or "Page web")[:200]
+                self.send(200, {"job": start(label, download_web, ids, title)})
             elif self.path == "/api/cancel":
                 jobs[data["job"]].cancel()
                 self.send(200, {})
             elif self.path == "/api/reveal":
                 path = jobs[data["job"]].get("path")
                 if path and Path(path).exists():
-                    reveal(path)
+                    config.reveal(path)
                 self.send(200, {})
+            elif self.path in ("/api/history/open", "/api/history/reveal"):
+                entry = next((e for e in config.history() if e["id"] == data["id"]), None)
+                if not entry or not Path(entry["path"]).exists():
+                    raise ValueError("Ce fichier n'est plus à cet endroit.")
+                (config.open_file if self.path.endswith("open") else config.reveal)(entry["path"])
+                self.send(200, {})
+            elif self.path == "/api/history/clear":
+                config.forget_all()
+                self.send(200, {})
+            elif self.path == "/api/settings":
+                changes = {k: data[k] for k in ("notify", "parallel") if k in data}
+                self.send(200, config.save_settings(changes))
+            elif self.path == "/api/settings/folder":
+                chosen = config.choose_folder()  # le dossier vient de la fenêtre du système, pas de la page
+                self.send(200, config.save_settings({"folder": chosen}) if chosen else config.settings())
             else:
                 self.send(404, {"error": "Inconnu."})
         except KeyError:

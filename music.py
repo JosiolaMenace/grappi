@@ -10,11 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlencode
 
+import config
 import tasks
 
 PARALLEL = 4  # titres d'un album téléchargés en même temps
-ROOT = Path.home() / "Downloads" / "Grappi"
-VIDEO_FOLDER, FOLDER, PDF_FOLDER = ROOT / "Vidéo", ROOT / "Audio", ROOT / "PDF"
 FORMATS = {"m4a", "opus", "mp3"}
 
 items = {}  # id de résultat -> ce qu'il faut pour le télécharger
@@ -155,58 +154,45 @@ def command(base, item, fmt):
         cmd += ["-f", "ba[acodec=opus][format_id!$=-drc]/ba", "--audio-format", "opus"]
 
     name = f"%(artist,uploader).80B - %(title).120B ({fmt}).%(ext)s"
-    return cmd, item["ref"], FOLDER, name
+    return cmd, item["ref"], config.folder("Audio"), name
+
+
+def album_entries(base, item):
+    return [t for t in flat(base, item["ref"], "--yes-playlist")["entries"] if t]
+
+
+def tracks(base, item_id):
+    """Les titres d'un album, pour en choisir un seul."""
+    item = items[item_id]
+    if item["kind"] != "album" or item["source"] != "youtube":
+        raise ValueError("La liste des titres n'est pas disponible ici.")
+    return [register("youtube", "song", t["url"], t.get("title") or "Sans titre", item["artist"])
+            for t in album_entries(base, item)]
 
 
 def download_album(job, base, item, fmt):
     """Télécharge un album, plusieurs titres à la fois."""
-    tracks = [t for t in flat(base, item["ref"], "--yes-playlist")["entries"] if t]
+    entries = []
+    for number, track in enumerate(album_entries(base, item), 1):
+        cmd = command(base, {**item, "kind": "song", "ref": track["url"]}, fmt)[0]
+        cmd += ["--ppa", f"Metadata+ffmpeg_o:-metadata track={number}"]
+        entries.append((cmd, track["url"], f"{number:02d} - %(title).120B ({fmt}).%(ext)s"))
     job.check()
     folder = album_folder(item)
     existed = folder.exists()
     save_cover(folder, item["image"])
-    total = len(tracks)
-    progress = [0.0] * total
-    finished, failed = [], []
-
-    def refresh():
-        done = len(finished) + len(failed)
-        job.update(state="downloading", speed="", eta="", track=f"{done}/{total}",
-                   percent=sum(progress) / total)
-
-    def one(number, track):
-        def on_line(line):
-            if line.startswith("@P|"):
-                match = re.search(r"[\d.]+", line.split("|")[1])
-                progress[number - 1] = float(match[0]) if match else 0
-                refresh()
-
-        cmd = command(base, {**item, "kind": "song", "ref": track["url"]}, fmt)[0]
-        cmd += ["--ppa", f"Metadata+ffmpeg_o:-metadata track={number}"]
-        name = f"{number:02d} - %(title).120B ({fmt}).%(ext)s"
-        success, _, _ = tasks.run_ytdlp(job, cmd, track["url"], folder, name, on_line)
-        (finished if success else failed).append(number)
-        progress[number - 1] = 100
-        refresh()
-
-    refresh()
+    done = 0
     try:
-        with ThreadPoolExecutor(PARALLEL) as pool:
-            list(pool.map(one, range(1, total + 1), tracks))
+        done, total = tasks.download_many(job, folder, entries, PARALLEL)
     finally:
         # Annulé avant le premier titre : on ne laisse pas un dossier avec la seule pochette.
-        if not finished and not existed:
+        if not existed and folder.exists() and not any(p.suffix != ".jpg" and p.is_file() for p in folder.iterdir()):
             (folder / "cover.jpg").unlink(missing_ok=True)
             try:
                 folder.rmdir()
             except OSError:
                 pass
-    job.check()
-    if not finished:
-        raise ValueError("Aucun titre n'a pu être téléchargé.")
-    job.update(state="done", percent=100, path=str(folder))
-    if failed:
-        job["warning"] = f"{len(finished)} titres sur {total} : les autres sont indisponibles."
+    tasks.finish_many(job, folder, done, total)
 
 
 def save_cover(folder, url):
@@ -225,7 +211,7 @@ def save_cover(folder, url):
 
 
 def album_folder(item):
-    return FOLDER / clean(f"{item['artist']} - {item['title']}" if item["artist"] else item["title"])
+    return config.folder("Audio") / clean(f"{item['artist']} - {item['title']}" if item["artist"] else item["title"])
 
 
 def download_archive(job, item):

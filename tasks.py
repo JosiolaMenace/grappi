@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import re
 
 WINDOWS = sys.platform == "win32"
 # Windows : pas de fenêtre noire à chaque appel, et de l'UTF-8 partout.
@@ -99,3 +101,43 @@ def run_ytdlp(job, command, url, folder, name, on_line):
     finally:
         shutil.rmtree(temporary, ignore_errors=True)
         job.temporary.discard(temporary)
+
+
+def download_many(job, folder, entries, parallel=4):
+    """Plusieurs fichiers yt-dlp à la fois. entries : liste de (commande, adresse, nom)."""
+    total = len(entries)
+    progress = [0.0] * total
+    finished, failed = [], []
+
+    def refresh():
+        job.update(state="downloading", speed="", eta="", track=f"{len(finished) + len(failed)}/{total}",
+                   percent=sum(progress) / total)
+
+    def one(index, entry):
+        def on_line(line):
+            if line.startswith("@P|"):
+                match = re.search(r"[\d.]+", line.split("|")[1])
+                progress[index] = float(match[0]) if match else 0
+                refresh()
+
+        command, url, name = entry
+        success, _, _ = run_ytdlp(job, command, url, folder, name, on_line)
+        (finished if success else failed).append(index)
+        progress[index] = 100
+        refresh()
+
+    if not total:
+        raise ValueError("La liste est vide.")
+    refresh()
+    with ThreadPoolExecutor(parallel) as pool:
+        list(pool.map(one, range(total), entries))
+    return len(finished), total
+
+
+def finish_many(job, folder, done, total):
+    job.check()
+    if not done:
+        raise ValueError("Aucun fichier n'a pu être téléchargé.")
+    job.update(state="done", percent=100, path=str(folder))
+    if done < total:
+        job["warning"] = f"{done} sur {total} : les autres sont indisponibles."

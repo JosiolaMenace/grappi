@@ -73,6 +73,24 @@
   .rope i::after { content:""; position:absolute; right:-7px; top:-5px; width:14px; height:14px; border-radius:50%; background:var(--orange); }
   .rope.busy i { width:35%; transition:none; animation:haul 1.2s ease-in-out infinite alternate; }
   @keyframes haul { from { left:0 } to { left:65% } }
+  header { position:relative; }
+  #gear { position:absolute; top:14px; right:14px; background:#ffffff1f; color:#f4f1ea; width:38px; height:38px; padding:0; font-size:19px; }
+  nav button { padding:7px 20px; }
+  .extras { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; margin:12px 4px 0; font-size:13px; color:var(--muted); }
+  .extras input[type="text"] { flex:none; width:76px; border:1.5px solid var(--line); padding:4px 10px; font-size:13px; }
+  input[type="text"]:focus-visible { border:1.5px solid var(--navy); }
+  input[type="checkbox"] { flex:none; -webkit-appearance:auto; appearance:auto; width:15px; height:15px; margin:0 5px 0 0; padding:0; vertical-align:-2px; accent-color:var(--navy); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:10px; margin-top:14px; }
+  .tile { position:relative; aspect-ratio:1; border-radius:18px; overflow:hidden; background:var(--line); padding:0; border:3px solid transparent; }
+  .tile img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tile[aria-pressed="true"] { border-color:var(--orange); }
+  .tile[aria-pressed="true"]::after { content:"✓"; position:absolute; top:7px; right:7px; width:24px; height:24px; border-radius:50%; background:var(--orange); color:#1b2550; line-height:24px; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-top:14px; }
+  .setting { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:14px 18px; border-top:1.5px solid var(--line); }
+  .setting:first-child { border-top:0; }
+  body.dropping { outline:4px dashed var(--orange); outline-offset:-10px; }
+  @media (max-width:520px) { nav button { padding:7px 11px; } .row { flex-wrap:wrap; } }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -86,27 +104,36 @@
   </svg>
   <h1>Grappi</h1>
   <p>Jette l’ancre, remonte ce que tu veux.</p>
+  <button id="gear" aria-label="Réglages" title="Réglages">⚙</button>
 </header>
 <nav role="tablist">
   <button role="tab" id="tab-video" aria-selected="true">Vidéo</button>
   <button role="tab" id="tab-music" aria-selected="false">Musique</button>
-  <button role="tab" id="tab-pdf" aria-selected="false">PDF</button>
+  <button role="tab" id="tab-web" aria-selected="false">Page web</button>
+  <button role="tab" id="tab-history" aria-selected="false">Historique</button>
 </nav>
 <main>
   <div id="jobs"></div>
 
   <section id="panel-video">
     <form id="video-form">
-      <input id="url" type="url" placeholder="Colle un lien YouTube" required autofocus>
+      <input id="url" type="url" placeholder="Colle un lien vidéo ou une playlist" required autofocus>
       <button id="analyze">Analyser</button>
     </form>
+    <p class="hint">YouTube, Vimeo, Dailymotion, SoundCloud, Bandcamp, réseaux sociaux… Tu peux aussi glisser un lien sur la fenêtre.</p>
     <div id="video-status" role="status"></div>
     <div id="result" hidden>
       <div class="card head">
         <img id="thumb" alt="">
-        <div class="info"><strong id="title"></strong><div id="meta" class="muted"></div></div>
+        <div class="info"><strong id="title"></strong><div id="meta" class="muted"></div>
+          <button id="thumbnail" class="ghost" style="margin-top:8px">Grapper la miniature</button></div>
       </div>
-      <h2>Vidéo</h2><div id="video" class="card"></div>
+      <div class="extras" id="extras">
+        <label>Extrait de <input type="text" id="start" placeholder="0:00"></label>
+        <label>à <input type="text" id="end" placeholder="fin"></label>
+        <label><input type="checkbox" id="subtitles">Sous-titres (fr, en)</label>
+      </div>
+      <h2 id="video-heading">Vidéo</h2><div id="video" class="card"></div>
       <h2>Audio seul</h2><div id="audio" class="card"></div>
     </div>
   </section>
@@ -139,15 +166,33 @@
     <div id="results" class="card" hidden></div>
   </section>
 
-  <section id="panel-pdf" hidden>
-    <form id="pdf-form">
-      <input id="page" type="url" placeholder="Colle l’adresse d’une page contenant un PDF" required>
-      <button id="scan">Grapper</button>
+  <section id="panel-web" hidden>
+    <form id="web-form">
+      <input id="page" type="url" placeholder="Colle l’adresse d’une page" required>
+      <button id="scan">Fouiller</button>
     </form>
-    <p class="hint">S’il n’y a qu’un PDF, il est téléchargé tout de suite. Sinon, tu choisis.</p>
-    <div id="pdf-status" role="status"></div>
-    <button id="all" hidden style="margin-top:14px">Tout grapper</button>
-    <div id="pdfs" class="card" hidden style="margin-top:14px"></div>
+    <p class="hint">PDF, images, documents, sons et vidéos présents sur la page. S’il n’y a qu’un PDF, il est téléchargé tout de suite.</p>
+    <div id="web-status" role="status"></div>
+    <div class="toolbar" id="web-toolbar" hidden><div class="chips" id="types"></div><button id="all"></button></div>
+    <div id="files" class="card" hidden style="margin-top:14px"></div>
+    <div id="images" class="grid" hidden></div>
+  </section>
+
+  <section id="panel-history" hidden>
+    <div class="toolbar"><h2 style="margin:0 4px">Remontés à bord</h2><button id="clear" class="ghost">Vider la liste</button></div>
+    <p class="hint">Vider la liste ne supprime aucun fichier.</p>
+    <div id="history" class="card" style="margin-top:12px"></div>
+  </section>
+
+  <section id="panel-settings" hidden>
+    <h2>Réglages</h2>
+    <div class="card">
+      <div class="setting"><div class="info"><strong>Dossier de rangement</strong><div class="muted" id="folder"></div></div>
+        <button id="choose" class="ghost">Changer…</button></div>
+      <div class="setting"><strong>Téléchargements simultanés</strong>
+        <select id="parallel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      <label class="setting"><strong>Notification à la fin (Mac)</strong><input type="checkbox" id="notify"></label>
+    </div>
   </section>
 </main>
 <script>
@@ -180,44 +225,53 @@ function status(id, text, isError) {
   $(id).className = isError ? "error" : "hint";
 }
 
-function row(title, detail, onClick, image) {
+function row(title, detail, onClick, image, ...more) {
   const button = el("button", { textContent: "Grapper" });
   button.onclick = onClick;
   const node = el("div", { className: "row" },
     el("div", { className: "info" }, el("strong", { textContent: title }),
       el("div", { className: "muted", textContent: detail })),
-    button);
+    el("div", { className: "actions" }, ...more, button));
   if (image !== undefined) node.prepend(el("img", { className: "cover", src: image, alt: "", loading: "lazy" }));
   return node;
 }
 
-const TABS = { video: "url", music: "query", pdf: "page" };
-for (const tab in TABS) {
-  $(`tab-${tab}`).onclick = () => {
-    for (const other in TABS) {
-      $(`panel-${other}`).hidden = other !== tab;
-      $(`tab-${other}`).setAttribute("aria-selected", other === tab);
-    }
-    $(TABS[tab]).focus();
-  };
+const TABS = { video: "url", music: "query", web: "page", history: null, settings: null };
+function show(tab) {
+  for (const other in TABS) {
+    $(`panel-${other}`).hidden = other !== tab;
+    $(`tab-${other}`)?.setAttribute("aria-selected", other === tab);
+  }
+  if (TABS[tab]) $(TABS[tab]).focus();
+  if (tab === "history" || tab === "settings") loadState();
 }
+for (const tab in TABS) if ($(`tab-${tab}`)) $(`tab-${tab}`).onclick = () => show(tab);
+$("gear").onclick = () => show("settings");
 
 /* ---------- Vidéo ---------- */
+let current = null;
 $("video-form").addEventListener("submit", async event => {
   event.preventDefault();
   $("analyze").disabled = true;
   $("result").hidden = true;
   status("video-status", "Analyse en cours…");
   try {
-    const video = await api("/api/analyze", { url: $("url").value });
+    const video = current = await api("/api/analyze", { url: $("url").value });
     $("title").textContent = video.title;
-    $("meta").textContent = [video.channel, time(video.duration)].filter(Boolean).join(" · ");
+    $("meta").textContent = [video.channel, video.count ? `Playlist · ${video.count} vidéos` : time(video.duration)]
+      .filter(Boolean).join(" · ");
     $("thumb").src = video.thumbnail || "";
+    $("thumb").hidden = !video.thumbnail;
+    $("thumbnail").hidden = !video.has_thumbnail;
+    $("extras").hidden = !!video.count;
+    $("start").value = $("end").value = "";
     for (const kind of ["video", "audio"]) {
       $(kind).replaceChildren(...video[kind].map(choice => row(
         choice.label, [choice.note, size(choice.size)].filter(Boolean).join(" · "),
-        () => follow(`${video.title} — ${choice.label}`, "/api/download", { id: video.id, key: choice.key }))));
+        () => follow(`${video.title} — ${choice.label}`, "/api/download", { id: video.id, key: choice.key,
+          start: $("start").value, end: $("end").value, subtitles: $("subtitles").checked }))));
     }
+    $("video").hidden = $("video-heading").hidden = !video.video.length;
     $("result").hidden = false;
     status("video-status", "");
   } catch (error) {
@@ -225,6 +279,7 @@ $("video-form").addEventListener("submit", async event => {
   }
   $("analyze").disabled = false;
 });
+$("thumbnail").onclick = () => follow(`${current.title} — miniature`, "/api/thumbnail", { id: current.id });
 
 /* ---------- Musique ---------- */
 let source = "youtube", kind = "song", round = 0;
@@ -251,10 +306,7 @@ async function search() {
   try {
     const { results } = await api("/api/music/search", { query: $("query").value, source, kind });
     if (mine !== round) return;
-    $("results").replaceChildren(...results.map(r => row(
-      r.title, [r.artist, r.detail].filter(Boolean).join(" · "),
-      () => follow([r.artist, r.title].filter(Boolean).join(" — "), "/api/music/download",
-                   { id: r.id, format: $("format").value }), r.image)));
+    $("results").replaceChildren(...results.map(musicRow));
     $("results").hidden = !results.length;
     status("music-status", results.length ? "" : "Rien trouvé ici. Essaie une autre source.");
   } catch (error) {
@@ -264,32 +316,142 @@ async function search() {
   $("search").disabled = false;
 }
 
+function musicRow(r) {
+  const grab = () => follow([r.artist, r.title].filter(Boolean).join(" — "), "/api/music/download",
+                            { id: r.id, format: $("format").value });
+  const more = [];
+  if (r.kind === "album" && r.source === "youtube") {
+    const list = el("button", { textContent: "Titres", className: "ghost" });
+    list.onclick = async () => {
+      const open = list.closest(".row").nextElementSibling;
+      if (open?.classList.contains("tracks")) return open.remove();
+      list.disabled = true;
+      try {
+        const { results } = await api("/api/music/tracks", { id: r.id });
+        const box = el("div", { className: "tracks" }, ...results.map(t => musicRow({ ...t, image: undefined })));
+        box.style.cssText = "padding-left:28px;border-top:1.5px solid var(--line)";
+        list.closest(".row").after(box);
+      } catch (error) { status("music-status", error.message, true); }
+      list.disabled = false;
+    };
+    more.push(list);
+  }
+  return row(r.title, [r.artist, r.detail].filter(Boolean).join(" · "), grab, r.image, ...more);
+}
+
 $("music-form").addEventListener("submit", event => { event.preventDefault(); search(); });
 $("sources").onclick = e => { if (e.target.dataset.v) { source = e.target.dataset.v; refresh(); search(); } };
 $("kinds").onclick = e => { if (e.target.dataset.v) { kind = e.target.dataset.v; refresh(); search(); } };
 refresh();
 
-/* ---------- PDF ---------- */
-$("pdf-form").addEventListener("submit", async event => {
+/* ---------- Page web ---------- */
+const NAMES = { pdf: "PDF", image: "Images", doc: "Documents", audio: "Sons", video: "Vidéos" };
+let page = { results: [], title: "" }, filter = "pdf";
+const picked = new Set();
+
+function grab(ids, label) {
+  return follow(label, "/api/web/download", { ids, title: page.title, label });
+}
+
+function draw() {
+  const items = page.results.filter(r => r.type === filter);
+  for (const b of $("types").children) b.setAttribute("aria-pressed", b.dataset.v === filter);
+  const images = filter === "image";
+  $("files").hidden = images || !items.length;
+  $("images").hidden = !images;
+  $("files").replaceChildren(...(images ? [] : items.map(r => row(r.title, r.detail, () => grab([r.id], r.title)))));
+  $("images").replaceChildren(...(images ? items.map(r => {
+    const tile = el("button", { className: "tile", title: r.title },
+      el("img", { src: r.preview, alt: r.title, loading: "lazy", referrerPolicy: "no-referrer" }));
+    tile.setAttribute("aria-pressed", picked.has(r.id));
+    tile.onclick = () => {
+      picked.has(r.id) ? picked.delete(r.id) : picked.add(r.id);
+      tile.setAttribute("aria-pressed", picked.has(r.id));
+      count(items);
+    };
+    return tile;
+  }) : []));
+  count(items);
+}
+
+function count(items) {
+  const chosen = items.filter(r => picked.has(r.id));
+  const list = chosen.length ? chosen : items;
+  $("all").textContent = chosen.length ? `Grapper la sélection (${chosen.length})` : `Tout grapper (${items.length})`;
+  $("all").hidden = items.length < 2 && !chosen.length;
+  $("all").onclick = () => grab(list.map(r => r.id),
+    list.length === 1 ? list[0].title : `${page.title || "Page web"} — ${list.length} fichiers`);
+}
+
+$("web-form").addEventListener("submit", async event => {
   event.preventDefault();
   $("scan").disabled = true;
-  $("pdfs").hidden = $("all").hidden = true;
-  status("pdf-status", "Je fouille la page…");
+  $("web-toolbar").hidden = $("files").hidden = $("images").hidden = true;
+  status("web-status", "Je fouille la page…");
   try {
-    const { results } = await api("/api/pdf/scan", { url: $("page").value });
-    const grab = r => follow(r.title, "/api/pdf/download", { id: r.id });
-    if (results.length === 1) grab(results[0]);
-    if (results.length > 1) {
-      $("pdfs").replaceChildren(...results.map(r => row(r.title, r.detail, () => grab(r))));
-      $("all").onclick = async () => { $("all").hidden = true; for (const r of results) await grab(r); };
-      $("pdfs").hidden = $("all").hidden = false;
-    }
-    status("pdf-status", results.length === 0 ? "Aucun PDF repéré sur cette page."
-      : results.length === 1 ? "Un PDF trouvé, je le remonte." : `${results.length} PDF trouvés.`);
+    page = await api("/api/web/scan", { url: $("page").value });
+    picked.clear();
+    const counts = {};
+    for (const r of page.results) counts[r.type] = (counts[r.type] || 0) + 1;
+    const types = Object.keys(NAMES).filter(t => counts[t]);
+    $("types").replaceChildren(...types.map(t => {
+      const chip = el("button", { type: "button", textContent: `${NAMES[t]} ${counts[t]}` });
+      chip.dataset.v = t;
+      chip.onclick = () => { filter = t; draw(); };
+      return chip;
+    }));
+    filter = types[0];
+    $("web-toolbar").hidden = !types.length;
+    if (types.length) draw();
+    const pdfs = page.results.filter(r => r.type === "pdf");
+    if (pdfs.length === 1) grab([pdfs[0].id], pdfs[0].title);
+    status("web-status", !types.length ? "Rien à grapper sur cette page."
+      : pdfs.length === 1 ? "Un PDF trouvé, je le remonte." : "");
   } catch (error) {
-    status("pdf-status", error.message, true);
+    status("web-status", error.message, true);
   }
   $("scan").disabled = false;
+});
+
+/* ---------- Historique et réglages ---------- */
+async function loadState() {
+  const { settings, history } = await api("/api/state");
+  $("folder").textContent = settings.folder;
+  $("parallel").value = settings.parallel;
+  $("notify").checked = settings.notify;
+  $("history").replaceChildren(...history.map(e => {
+    const act = (textContent, action, className) => {
+      const b = el("button", { textContent, className, disabled: !e.exists });
+      b.onclick = () => api(`/api/history/${action}`, { id: e.id }).catch(error => alert(error.message));
+      return b;
+    };
+    return el("div", { className: "row" },
+      el("div", { className: "info" }, el("strong", { textContent: e.label }),
+        el("div", { className: "muted", textContent: new Date(e.time * 1000).toLocaleString("fr-FR",
+          { dateStyle: "medium", timeStyle: "short" }) + (e.exists ? "" : " · déplacé ou supprimé") })),
+      el("div", { className: "actions" }, act("Dossier", "reveal", "ghost"), act("Ouvrir", "open", "")));
+  }));
+  if (!history.length) $("history").append(el("div", { className: "row muted", textContent: "Rien pour l’instant." }));
+}
+$("clear").onclick = async () => { await api("/api/history/clear", {}); loadState(); };
+$("choose").onclick = async () => { await api("/api/settings/folder", {}); loadState(); };
+$("parallel").onchange = () => api("/api/settings", { parallel: +$("parallel").value });
+$("notify").onchange = () => api("/api/settings", { notify: $("notify").checked });
+
+/* ---------- Glisser un lien sur la fenêtre ---------- */
+const VIDEO_SITES = /(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|soundcloud\.com|bandcamp\.com|tiktok\.com|twitch\.tv|instagram\.com|twitter\.com|x\.com)$/;
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("dropping"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+addEventListener("drop", e => {
+  e.preventDefault();
+  document.body.classList.remove("dropping");
+  const link = (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain")).split("\n")[0].trim();
+  let host;
+  try { host = new URL(link).hostname; } catch { return; }
+  const tab = VIDEO_SITES.test(host) ? "video" : "web";
+  show(tab);
+  $(TABS[tab]).value = link;
+  $(tab === "video" ? "video-form" : "web-form").requestSubmit();
 });
 
 /* ---------- Suivi des téléchargements ---------- */
@@ -328,11 +490,12 @@ async function follow(label, path, body) {
         close();
         return;
       }
+      if (state.state === "queued") text.textContent = "En file d’attente…";
       if (state.state === "done") {
-        text.textContent = state.warning || "Remonté à bord · dans Téléchargements/Grappi";
+        text.textContent = state.warning || "Remonté à bord";
         break;
       }
-      const track = state.track ? `Titre ${state.track} · ` : "";
+      const track = state.track ? `Fichier ${state.track} · ` : "";
       if (state.state === "downloading") {
         rope.className = "rope";
         fill.style.width = `${state.percent}%`;
@@ -345,6 +508,7 @@ async function follow(label, path, body) {
     }
     rope.hidden = cancel.hidden = true;
     reveal.hidden = false;
+    close();
   } catch (error) {
     rope.hidden = cancel.hidden = true;
     text.className = "error";
