@@ -29,7 +29,8 @@ def clean(name):
 
 def register(source, kind, ref, title, artist, image="", detail=""):
     item_id = secrets.token_hex(8)
-    items[item_id] = {"source": source, "kind": kind, "ref": ref, "title": title, "artist": artist}
+    items[item_id] = {"source": source, "kind": kind, "ref": ref, "title": title, "artist": artist,
+                      "image": image}
     return {"id": item_id, "source": source, "kind": kind, "title": title,
             "artist": artist, "image": image, "detail": detail}
 
@@ -79,9 +80,11 @@ def ytm_albums(base, query):
         title = re.sub(r"^Album - ", "", album.get("title") or "Album")
         artist = artist_name(tracks[0].get("channel") or tracks[0].get("uploader"))
         thumbs = album.get("thumbnails") or []
-        image = thumbs[min(1, len(thumbs) - 1)]["url"] if thumbs else ""
+        # La plus grande des adresses signées : « maxresdefault » sans signature renvoie une image grise.
+        signed = [t for t in thumbs if "sqp=" in t["url"]] or thumbs
+        image = signed[-1]["url"] if signed else ""
         return register("youtube", "album", album["webpage_url"], title, artist, image,
-                        f"{len(tracks)} titres")
+                        f"{len(tracks)} titre{'s' if len(tracks) > 1 else ''}")
 
     with ThreadPoolExecutor(8) as pool:
         return [r for r in pool.map(describe, entries) if r]
@@ -137,8 +140,7 @@ def command(base, item, fmt):
     """Commande yt-dlp pour un titre ou un album (YouTube Music, SoundCloud)."""
     if fmt not in FORMATS:
         raise ValueError("Format inconnu.")
-    cmd = base() + ["-x", "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
-                    "--ppa", "ThumbnailsConvertor+FFmpeg_o:-c:v mjpeg -q:v 2 -vf crop='min(iw,ih)':'min(iw,ih)'"]
+    cmd = base() + ["-x", "--embed-metadata"]  # aucune image dans les fichiers audio
     if fmt == "mp3":
         cmd += ["-f", "ba/b", "--audio-format", "mp3", "--audio-quality", "320K"]
     elif item["source"] == "soundcloud":
@@ -149,7 +151,7 @@ def command(base, item, fmt):
         cmd += ["-f", "ba[acodec=opus][format_id!$=-drc]/ba", "--audio-format", "opus"]
 
     if item["kind"] == "album":
-        folder = FOLDER / clean(f"{item['artist']} - {item['title']}")
+        folder = album_folder(item)
         name = f"%(playlist_index)02d - %(title).120B ({fmt}).%(ext)s"
         cmd += ["--yes-playlist", "--ignore-errors", "--parse-metadata", "playlist_index:%(track_number)s",
                 "--print", "before_dl:@I|%(playlist_index)s|%(n_entries)s"]
@@ -166,6 +168,25 @@ def command(base, item, fmt):
     return cmd
 
 
+def save_cover(folder, url):
+    """Une seule pochette par album, à côté des titres. Son absence n'est pas une erreur."""
+    target = folder / "cover.jpg"
+    if target.exists() or not url.startswith("https://"):
+        return
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "Grappi/1.0"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = response.read(10_000_000)
+        folder.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    except OSError:
+        pass
+
+
+def album_folder(item):
+    return FOLDER / clean(f"{item['artist']} - {item['title']}" if item["artist"] else item["title"])
+
+
 def download_archive(job, item):
     """Télécharge les fichiers FLAC d'une fiche Internet Archive."""
     try:
@@ -175,9 +196,10 @@ def download_archive(job, item):
                  if "flac" in f.get("format", "").lower() and f.get("private") != "true"]
         if not files:
             raise ValueError("Aucun fichier FLAC en accès libre sur cette fiche.")
-        folder = FOLDER / clean(f"{item['artist']} - {item['title']}" if item["artist"] else item["title"])
+        folder = album_folder(item)
         folder.mkdir(parents=True, exist_ok=True)
         job["path"] = str(folder)
+        save_cover(folder, item["image"])
         for index, file in enumerate(files, 1):
             target = folder / clean(Path(file["name"]).name)
             job.update(state="downloading", percent=0, track=f"{index}/{len(files)}", speed="", eta="")

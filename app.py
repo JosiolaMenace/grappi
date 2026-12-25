@@ -296,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
                     target, args = music.download_archive, (job, item)
                 else:
                     target, args = run_job, (job, music.command(ytdlp_base, item, data["format"]))
+                    if item["kind"] == "album":
+                        music.save_cover(music.album_folder(item), item["image"])
                 jobs[job_id] = job
                 threading.Thread(target=target, args=args, daemon=True).start()
                 self.send(200, {"job": job_id})

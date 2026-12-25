@@ -36,13 +36,19 @@
 
   form { display:flex; gap:8px; padding:6px; background:var(--card); border:2px solid var(--line); border-radius:99px; }
   form:focus-within { border-color:var(--navy); }
-  input { flex:1; min-width:0; border:0; outline:0; background:none; color:inherit; font:inherit; padding:0 14px; }
+  /* Le champ n'a pas de contour propre : c'est la pilule qui s'allume (sinon un rectangle apparaît). */
+  input, input:focus-visible { flex:1; min-width:0; border:0; outline:none; background:none; color:inherit;
+          font:inherit; padding:0 14px; border-radius:99px; -webkit-appearance:none; appearance:none; }
+  form:focus-within { box-shadow:0 0 0 3px color-mix(in srgb, var(--orange) 45%, transparent); }
 
   .options { display:flex; flex-wrap:wrap; gap:14px; margin-top:12px; align-items:center; justify-content:space-between; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
   .chips button { background:none; color:var(--muted); border:1.5px solid var(--line); padding:4px 13px; font-size:13px; }
   .chips button[aria-pressed="true"] { border-color:var(--navy); color:var(--navy); }
-  select { font:inherit; font-size:13px; color:inherit; background:var(--card); border:1.5px solid var(--line); border-radius:99px; padding:4px 10px; }
+  select { font:inherit; font-size:13px; color:inherit; border:1.5px solid var(--line); border-radius:99px;
+           -webkit-appearance:none; appearance:none; padding:4px 28px 4px 12px; margin-left:6px;
+           background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 11px center; }
+  #jobs:not(:empty) { margin-bottom:20px; }
   .hint { color:var(--muted); font-size:13px; margin:10px 4px 0; }
 
   h2 { display:flex; align-items:center; gap:8px; font-size:16px; margin:28px 4px 10px; }
@@ -57,7 +63,8 @@
   .head { display:flex; gap:16px; padding:14px; margin-top:22px; align-items:center; }
   .head img { width:170px; max-width:40%; border-radius:14px; }
 
-  .job { padding:13px 18px 16px; margin-top:12px; }
+  .job { padding:13px 18px 16px; }
+  .job + .job { margin-top:12px; }
   .job .row { padding:0; border:0; }
   .rope { position:relative; height:4px; margin:14px 6px 0; background:var(--line); border-radius:4px; }
   .rope i { position:absolute; inset:0 auto 0 0; width:0; background:var(--navy); border-radius:4px; transition:width .5s; }
@@ -220,7 +227,7 @@ $("video-form").addEventListener("submit", async event => {
 /* ---------- Musique ---------- */
 let source = "youtube", kind = "song", round = 0;
 const HINTS = {
-  youtube: "Le plus grand catalogue. Son compressé d'origine (environ 130 à 160 kbit/s), pochette incluse.",
+  youtube: "Le plus grand catalogue. Son compressé d'origine (environ 130 à 160 kbit/s), une seule pochette par album.",
   soundcloud: "Remix, mixes et artistes indépendants, dans la qualité d'origine du site.",
   archive: "Vrai FLAC sans perte : concerts enregistrés et musique libre. Peu de disques commerciaux.",
 };
