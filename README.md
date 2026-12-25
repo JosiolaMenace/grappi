@@ -52,18 +52,15 @@ Then drag `Grappi.app` into your Applications folder.
 
 ### Windows
 
-`Grappi.exe` is built by GitHub Actions and includes everything it needs.
+[**Download Grappi.exe**](https://github.com/JosiolaMenace/grappi/releases/latest/download/Grappi.exe) and run it: everything is included. It is built by GitHub Actions from this source code.
 
-1. Sign in to GitHub and open [the latest “Grappi Windows” run](https://github.com/JosiolaMenace/grappi/actions/workflows/windows.yml).
-2. Download the **Grappi-Windows** artifact, unzip it and run `Grappi.exe`.
-
-Artifacts expire after 90 days: if none is available, fork the repository and run the workflow yourself. The app is not code-signed, so SmartScreen may warn you (“More info” → “Run anyway”).
+The app is not code-signed, so SmartScreen may warn you (“More info” → “Run anyway”).
 
 ## FAQ
 
 **Is it a YouTube to MP3 converter?** Yes, among other things: any video can be saved as MP3, M4A or Opus. YouTube audio tops out around 160 kbit/s, so MP3 320 is not better than the original.
 
-**Downloads stopped working?** Websites change often. On macOS, run `Mettre à jour.command`; on Windows, re-run the workflow and download the new build.
+**Downloads stopped working?** Websites change often. On macOS, run `Mettre à jour.command`; on Windows, download the latest release.
 
 **Can it download from Spotify, Deezer or paywalled content?** No. Grappi does not bypass DRM, paywalls or logins.
 

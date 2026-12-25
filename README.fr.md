@@ -37,10 +37,9 @@ Glisse ensuite `Grappi.app` dans Applications. Si les téléchargements cessent 
 
 ### Windows
 
-1. Connecté à GitHub, ouvre [la dernière exécution de « Grappi Windows »](https://github.com/JosiolaMenace/grappi/actions/workflows/windows.yml).
-2. Télécharge **Grappi-Windows**, dézippe et lance `Grappi.exe` : tout est inclus.
+[**Télécharger Grappi.exe**](https://github.com/JosiolaMenace/grappi/releases/latest/download/Grappi.exe) et le lancer : tout est inclus.
 
-Ces fichiers expirent au bout de 90 jours. L'application n'est pas signée : si Windows avertit, « Informations complémentaires » puis « Exécuter quand même ».
+L'application n'est pas signée : si Windows avertit, « Informations complémentaires » puis « Exécuter quand même ».
 
 ## À savoir
 
