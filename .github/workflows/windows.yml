@@ -1,0 +1,44 @@
+name: Grappi Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r windows/requirements.txt
+      - run: choco install ffmpeg -y --no-progress
+      - name: Construire Grappi.exe
+        shell: pwsh
+        run: |
+          $ff = "C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin"
+          $node = (Get-Command node).Source
+          pyinstaller --noconfirm --onefile --noconsole --name Grappi `
+            --icon "$PWD\windows\grappi.ico" --paths . `
+            --add-data "$PWD\index.html;." `
+            --add-binary "$ff\ffmpeg.exe;." --add-binary "$ff\ffprobe.exe;." --add-binary "$node;." `
+            --collect-all yt_dlp --collect-all yt_dlp_ejs `
+            windows\grappi_win.py
+      - name: Vérifier l'exécutable
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\Grappi.exe -ArgumentList "--selftest" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "Le test ne répond pas" }
+          if ($p.ExitCode -ne 0) { throw "Échec du test : $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Grappi-Windows
+          path: dist/Grappi.exe
